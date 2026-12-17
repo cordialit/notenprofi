@@ -152,11 +152,11 @@ async function show(text,name){
   }
   render()
 }
-// Standardgriff in der engen ersten Lage, bezogen auf klingende MIDI-Töne.
+// Erste Lage mit Erweiterung nach oben, bezogen auf klingende MIDI-Töne.
 function grip(p){
   for(const [string,open] of [['C',36],['G',43],['D',50],['A',57]]){
-    const finger=[0,null,1,2,3,4][p-open]
-    if(finger!=null)return {string,finger}
+    const finger=[0,null,1,2,3,4,4][p-open]
+    if(finger!=null)return {string,finger,wide:p-open===6}
   }
   return null
 }
@@ -168,7 +168,11 @@ function german(step,a){
 function label(p,step,a,short=false){
   const g=grip(p), parts=[]
   if($('names').checked)parts.push(step?german(step,a):'C Cis D Dis E F Fis G Gis A B H'.split(' ')[p%12])
-  if($('fingers').checked)parts.push(!g?(short?'–':'anderer Griff nötig'):short?g.string+'·'+g.finger:g.string+'-Saite · '+(g.finger?g.finger+'. Finger':'leer'))
+  if($('fingers').checked){
+    if(!g)parts.push(short?'–':'Kein Griffvorschlag in der 1. Lage')
+    else if(short)parts.push(g.string+'·'+g.finger+(g.wide?'+':''))
+    else parts.push(g.string+'-Saite · '+(g.finger?g.finger+'. Finger':'leer')+(g.wide?' · weiter Griff nach oben':''))
+  }
   return parts.join(short?'  ':' · ')
 }
 function annotate(doc){
@@ -196,7 +200,7 @@ function annotate(doc){
 }
 const spellings=new Map()
 const panel=document.createElement('div')
-panel.innerHTML='<div class="row"><label><input id="names" type="checkbox"> Notennamen</label><label><input id="fingers" type="checkbox"> Saite und Fingersatz</label></div><div id="legend" hidden>1. Lage · D·3 bedeutet D-Saite, 3. Finger · 0 = leere Saite · – = anderer Griff</div>'
+panel.innerHTML='<div class="row"><label><input id="names" type="checkbox"> Notennamen</label><label><input id="fingers" type="checkbox"> Saite und Fingersatz</label></div><div id="legend" hidden>1. Lage · D·3 bedeutet D-Saite, 3. Finger · 0 = leere Saite · 4+ = 4. Finger im weiten Griff nach oben · – = kein Vorschlag</div>'
 $('score').before(panel)
 const guide=document.createElement('div')
 guide.style.cssText='flex-basis:100%;font-size:20px;font-weight:650;color:#15564b'
@@ -212,6 +216,8 @@ for(const input of panel.querySelectorAll('input')){
   }
 }
 function guideFor(notes){
+  const wide=$('fingers').checked && notes.some(n=>grip(n.p)?.wide)
+  guide.style.color=wide?'#993e0b':'#15564b'
   guide.hidden=!$('names').checked&&!$('fingers').checked
   guide.textContent=notes.length?notes.map(n=>label(n.p,n.step,n.a)).join('  /  '):'Tippe eine Note an oder starte die Wiedergabe.'
 }
