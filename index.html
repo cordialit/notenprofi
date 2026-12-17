@@ -18,7 +18,19 @@ ul{padding:0}button{background:#13564c;color:white;border:0;border-radius:12px;f
 <p id="result" role="status"></p>
 <p>Dieser Test prüft die Browserfunktionen. Die automatische Notenerkennung ist noch nicht integriert. Für Safari mit gemeinsamem Speicher muss die Seite isoliert laufen.</p>
 <a href="https://github.com/cordialit/notenprofi">Zum Projekt auf GitHub</a></main>
+<p id="isolation" role="status"></p>
 <script>
+if (!window.crossOriginIsolated && location.protocol==='https:' && 'serviceWorker' in navigator) {
+ const hint=document.querySelector('#isolation')
+ hint.textContent='Gemeinsamen Speicher vorbereiten …'
+ navigator.serviceWorker.register('./isolation.js').then(()=>navigator.serviceWorker.ready).then(()=>{
+   if(!sessionStorage.getItem('isolation-retry')){
+     sessionStorage.setItem('isolation-retry','1')
+     location.reload()
+   }else hint.textContent='Isolierung noch nicht aktiv. Bitte Tab schließen und erneut öffnen.'
+ }).catch(()=>hint.textContent='Isolierung konnte nicht gestartet werden.')
+}
+
 for(const [name,ok] of Object.entries({'Sicherer Kontext':window.isSecureContext,'WebAssembly':window.WebAssembly,'Web Worker':window.Worker,'Seitenisolierung':window.crossOriginIsolated,'Gemeinsamer Speicher':window.SharedArrayBuffer,'Audio':window.AudioContext})){
  const row=document.createElement('li'),v=document.createElement('b');
  v.textContent=ok?'Ja':'Nein';row.append(name,v);document.querySelector('#checks').append(row)
