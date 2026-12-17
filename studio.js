@@ -150,13 +150,81 @@ async function show(text,name){
   }
   render()
 }
-function render(){
+// Standardgriff in der engen ersten Lage, bezogen auf klingende MIDI-Töne.
+function grip(p){
+  for(const [string,open] of [['C',36],['G',43],['D',50],['A',57]]){
+    const finger=[0,null,1,2,3,4][p-open]
+    if(finger!=null)return {string,finger}
+  }
+  return null
+}
+function german(step,a){
+  if(step==='B')return a===-1?'B':'H'+(a>0?'is'.repeat(a):a<0?'eses':'')
+  if(a<0)return step+(['A','E'].includes(step)?'s':'es')+'es'.repeat(-a-1)
+  return step+'is'.repeat(a)
+}
+function label(p,step,a,short=false){
+  const g=grip(p), parts=[]
+  if($('names').checked)parts.push(step?german(step,a):'C Cis D Dis E F Fis G Gis A B H'.split(' ')[p%12])
+  if($('fingers').checked)parts.push(!g?(short?'–':'anderer Griff nötig'):short?g.string+'·'+g.finger:g.string+'-Saite · '+(g.finger?g.finger+'. Finger':'leer'))
+  return parts.join(short?'  ':' · ')
+}
+function annotate(doc){
+  doc.querySelectorAll('note').forEach((note,i)=>{
+    const pitch=note.querySelector('pitch')
+    if(!pitch)return
+    const step=pitch.querySelector('step')?.textContent
+    const a=Number(pitch.querySelector('alter')?.textContent||0)
+    const p=(1+Number(pitch.querySelector('octave')?.textContent))*12+({C:0,D:2,E:4,F:5,G:7,A:9,B:11})[step]+a
+    if(!Number.isInteger(p)||!Number.isInteger(a)||Math.abs(a)>2)return
+    const id='npnote'+i
+    note.setAttribute('id',id)
+    spellings.set(id,{step,a,p})
+    if(note.querySelector('chord,grace'))return
+    const text=label(p,step,a,true)
+    if(!text)return
+    const lyric=doc.createElement('lyric')
+    lyric.setAttribute('number','1')
+    const word=doc.createElement('text')
+    word.textContent=text
+    lyric.append(word)
+    note.querySelectorAll('lyric').forEach(l=>l.remove())
+    note.insertBefore(lyric,note.querySelector('play,listen'))
+  })
+}
+const spellings=new Map()
+const panel=document.createElement('div')
+panel.innerHTML='<div class="row"><label><input id="names" type="checkbox"> Notennamen</label><label><input id="fingers" type="checkbox"> Saite und Fingersatz</label></div><div id="legend" hidden>1. Lage · D·3 bedeutet D-Saite, 3. Finger · 0 = leere Saite · – = anderer Griff</div>'
+$('score').before(panel)
+const guide=document.createElement('div')
+guide.style.cssText='flex-basis:100%;font-size:20px;font-weight:650;color:#15564b'
+document.querySelector('.controls').prepend(guide)
+for(const input of panel.querySelectorAll('input')){
+  input.style.cssText='width:21px;height:21px;margin:0 6px 0 0'
+  input.parentElement.style.cssText='background:#e8eee8;border-radius:12px;padding:13px;font-weight:600;cursor:pointer'
+  try{input.checked=localStorage.getItem('np-'+input.id)==='1'}catch{}
+  input.onchange=()=>{
+    try{localStorage.setItem('np-'+input.id,input.checked?'1':'0')}catch{}
+    const resume=playing?Math.max(0,elapsed()):null
+    try{render(false);if(resume!==null)play(resume).catch(fail)}catch(e){fail(e)}
+  }
+}
+function guideFor(notes){
+  guide.hidden=!$('names').checked&&!$('fingers').checked
+  guide.textContent=notes.length?notes.map(n=>label(n.p,n.step,n.a)).join('  /  '):'Tippe eine Note an oder starte die Wiedergabe.'
+}
+
+function render(scroll=true){
   stop()
   const doc=xml.cloneNode(true),n=+$('part').value
   for(const s of ['score-partwise > part','part-list > score-part']){
     doc.querySelectorAll(s).forEach((el,i)=>{if(i!==n)el.remove()})
   }
   doc.querySelectorAll('part-group,print,credit,defaults').forEach(e=>e.remove())
+  spellings.clear()
+  $('legend').hidden=!$('fingers').checked
+  guideFor([])
+  if($('names').checked||$('fingers').checked)annotate(doc)
   const tk=toolkit,score=$('score')
   tk.setOptions({pageWidth:Math.max(1250,Math.min(2400,innerWidth*2.35)),pageHeight:3800,adjustPageHeight:true,header:'none',footer:'none',breaks:'auto',svgViewBox:true})
   if(!tk.loadData(new XMLSerializer().serializeToString(doc)))throw Error('Die Stimme konnte nicht gesetzt werden.')
@@ -176,15 +244,17 @@ function render(){
     const v=tk.getMIDIValuesForElement(el.id)
     if(!v||!Number.isFinite(v.pitch)||!(v.duration>0))return
     const note={el,t:v.time/1000,d:v.duration/1000,p:v.pitch}
+    const info=spellings.get(el.id)
+    if(info?.p===note.p)Object.assign(note,info)
     events.push(note)
-    el.onclick=async()=>{stop();await sound();tone(note.p,audio.currentTime,.65);highlight([note]);frame=setTimeout(()=>highlight([]),680)}
+    el.onclick=async()=>{stop();await sound();tone(note.p,audio.currentTime,.65);highlight([note]);frame=setTimeout(()=>{highlight([]);guideFor([note])},680)}
   })
   events.sort((a,b)=>a.t-b.t)
   if(!events.length)throw Error('Keine spielbaren Noten in dieser Stimme.')
   $('music').hidden=false;lock(false)
   say('Bereit · '+events.length+' Noten. Bitte mit der Vorlage vergleichen.')
   $('position').textContent=events.length+' Noten'
-  $('music').scrollIntoView({block:'start'})
+  if(scroll)$('music').scrollIntoView({block:'start'})
 }
 $('part').onchange=()=>{try{render()}catch(e){fail(e)}}
 async function sound(){
@@ -201,6 +271,8 @@ function tone(p,t,d){
 }
 let active=[],playing=false,offset=0,base=0,speed=1
 function highlight(notes){
+  if(notes.length===active.length&&notes.every((n,i)=>n===active[i]))return
+  guideFor(notes)
   active.forEach(n=>n.el.classList.remove('active'))
   notes.forEach(n=>n.el.classList.add('active'))
   if(notes.length&&notes[0]!==active[0]){
