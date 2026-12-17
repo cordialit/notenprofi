@@ -10,6 +10,7 @@ if (!crossOriginIsolated && 'serviceWorker' in navigator && location.protocol===
   }).catch(()=>say('Seitenisolierung fehlt. Für Safari bitte den Gerätetest öffnen.'))
 }
 function lock(on){
+  document.querySelectorAll('#library button').forEach(b=>b.disabled=on)
   for(const id of ['open','photo','demo','scan','page','reset','part']) $(id).disabled=on
   $('busy').hidden=!on
 }
@@ -141,6 +142,7 @@ async function show(text,name){
     $('part').add(new Option('Stimme '+(i+1)+(clef==='F'?' · Bassschlüssel':'')+' '+label,i))
   })
   $('part').hidden=parts.length<2
+  $('save').download=name.replace(/\.(pdf|musicxml|xml|jpg|jpeg|png)$/i,'')+'.musicxml'
   if(url)URL.revokeObjectURL(url)
   url=URL.createObjectURL(new Blob([text],{type:'application/xml'}));$('save').href=url
   if(!toolkit){
@@ -308,16 +310,94 @@ $('play').onclick=()=>play().catch(fail)
 $('stop').onclick=stop
 $('speed').oninput=()=>{$('rate').textContent=$('speed').value+' %'}
 $('speed').onchange=()=>{if(playing)play(Math.max(0,elapsed())).catch(fail)}
-$('demo').onclick=async()=>{
+// Eigene einstimmige Übungsfassungen. Stufen ab G2, Dauern in Achteln.
+const songs=[
+ ['Alle meine Entchen','Volksweise','Melodie',4,4,1,92,
+ '1:12:13:14:155|6:16:16:16:15:4|6:16:16:16:15:4|4:14:14:14:133|2:12:12:12:11:4'],
+ ['Bruder Jakob','Französischer Kanon','Eine Stimme',4,4,1,88,
+ '1231|1231|345:4|345:4|5:16:15:14:131|5:16:15:14:131|101:4|101:4'],
+ ['Hänschen klein','Volksweise','Melodie',4,4,1,92,
+ '5:13:13:24:12:12:2|1:12:13:14:15:15:15|5:13:13:24:12:12:2|1:13:15:15:11:4|2:12:12:12:12:13:14|3:13:13:13:13:14:15|5:13:13:24:12:12:2|1:13:15:15:11:4'],
+ ['Morgen kommt der Weihnachtsmann','Französische Volksweise','Melodie',4,4,1,90,
+ '1155|665:4|4433|221:4|5544|332:4|5544|332:4|1155|665:4|4433|221:4'],
+ ['Jingle Bells','James Lord Pierpont','Refrain',4,4,1,108,
+ '333:4|333:4|3512|3:8|4444|333:13:13|3223|2:45:4|333:4|333:4|3512|3:8|4444|333:13:13|3554|2:41:4'],
+ ['Stille Nacht','Franz Xaver Gruber','Melodie',6,8,0,66,
+ '1:32:11|L:6|1:32:11|L:6|5:45|3:6|4:44|1:6|2:42|4:33:12|1:32:11|L:6|2:42|4:33:12|1:32:11|L:6|5:45|V:35:13|4:6|6:6|4:31:1L|1:3F:10|C:6|C:6'],
+ ['Freude schöner Götterfunken','Ludwig van Beethoven','Thema',4,4,1,92,
+ '3345|5432|1123|3:32:12:4|3345|5432|1123|2:31:11:4|2231|23:14:131|23:14:132|120:4|3345|5432|1123|2:31:11:4'],
+ ['Can-Can','Jacques Offenbach','Eröffnung · vereinfacht',4,4,1,96,
+ '1:15:15:16:15:14:14:16:1|7:19:1B:19:19:18:18|9:13:13:19:18:16:16:17:1'],
+ ['Kanon in D','Johann Pachelbel','Bassfigur · in D',4,4,2,76,
+ '5:42:4|3:4X:4|1:40:4|1:42:4'],
+ ['Prélude BWV 1007','Johann Sebastian Bach','Anfang · vereinfacht',4,4,1,92,
+ '15A9A5A5|15A9A5A5|16BAB6B6|16BAB6B6|17BAB7B7|17BAB7B7|18A9A8A8|18A9A8A8'],
+ ['Eine kleine Nachtmusik','Wolfgang Amadeus Mozart','Eröffnungsmotiv',4,4,1,96,
+ '1:30:11:30:1|1:10:11:13:15:4|4:32:14:32:1|4:12:1X:12:11:4'],
+ ['Greensleeves','Traditionell','Anfang · in a-Moll',6,8,0,72,
+ 'r:4r:12:1|4:356:1|V:36:15|3:31:12|3:34:13|2:3Z:12|3:3Z:1L|2:6']
+]
+function arrangement([name,composer,section,beats,unit,key,bpm,score]){
+  const pitches={C:'C2',0:'D2',L:'E2',F:'F2',X:'F#2',1:'G2',Z:'G#2',2:'A2',3:'B2',4:'C3',5:'D3',6:'E3',7:'F#3',V:'F3',8:'G3',9:'A3',A:'B3',B:'C4'}
+  const bars=score.split('|').map((bar,i)=>{
+    let sum=0
+    const notes=bar.match(/[A-Z0-9r](:\d)?/g).map(token=>{
+      const duration=Number(token[2]||(name.startsWith("Prélude")?1:2))
+      sum+=duration
+      const pitch=pitches[token[0]]
+      const body=token[0]==='r'?'<rest/>':'<pitch><step>'+pitch[0]+'</step>'+(pitch.includes('#')?'<alter>1</alter>':'')+'<octave>'+pitch.at(-1)+'</octave></pitch>'
+      const type=['','eighth','quarter','quarter','half','','half','','whole'][duration]
+      return '<note>'+body+'<duration>'+duration+'</duration><type>'+type+'</type>'+([3,6].includes(duration)?'<dot/>':'')+'</note>'
+    }).join('')
+    if(sum!==beats*8/unit)throw Error(name+' · Takt '+(i+1)+' · '+sum)
+    const head='<attributes><divisions>2</divisions><key><fifths>'+key+'</fifths></key><time><beats>'+beats+'</beats><beat-type>'+unit+'</beat-type></time><clef><sign>F</sign><line>4</line></clef></attributes><sound tempo="'+bpm+'"/>'
+    return '<measure number="'+(i+1)+'">'+(i?'':head)+notes+'</measure>'
+  })
+  return '<score-partwise version="4.0"><work><work-title>'+name+' – '+section+'</work-title></work><identification><creator type="composer">'+composer+'</creator><creator type="arranger">Notenprofi</creator></identification><part-list><score-part id="P1"><part-name>Cello</part-name></score-part></part-list><part id="P1">'+bars.join('')+'</part></score-partwise>'
+}
+const library=document.createElement('section')
+library.id='library'
+library.hidden=true
+library.innerHTML='<small>CELLO SOLO · BASSSCHLÜSSEL</small><h2>Musikbibliothek</h2><p>Wähle ein Stück zum Üben. Alle zwölf Fassungen lassen sich direkt öffnen und als MusicXML speichern.</p>'
+$('msg').before(library)
+const toggle=document.createElement('button')
+toggle.textContent='♫ Musikbibliothek'
+toggle.className='alt'
+toggle.setAttribute('aria-controls','library')
+toggle.setAttribute('aria-expanded','false')
+$('demo').before(toggle)
+toggle.onclick=()=>{
+  library.hidden=!library.hidden
+  toggle.setAttribute('aria-expanded',String(!library.hidden))
+  if(!library.hidden)library.scrollIntoView({block:'nearest'})
+}
+async function openSong(song,listen=false){
   clear();$('sheet').hidden=true
-  const melody=['G2 G2 D3 D3','E3 E3 D3','C3 C3 B2 B2','A2 A2 G2']
-  const notes=melody.map((bar,i)=>'<measure number="'+(i+1)+'">'+(i?'':'<attributes><divisions>1</divisions><key><fifths>1</fifths></key><time><beats>4</beats><beat-type>4</beat-type></time><clef><sign>F</sign><line>4</line></clef></attributes>')+bar.split(' ').map(([p,o],j)=>{
-    const h=i%2&&j===2
-    return '<note><pitch><step>'+p+'</step><octave>'+o+'</octave></pitch><duration>'+(h?2:1)+'</duration><type>'+(h?'half':'quarter')+'</type></note>'
-  }).join('')+'</measure>').join('')
+  library.hidden=true;toggle.setAttribute('aria-expanded','false')
   try{
-    await sound()
-    await show('<score-partwise version="4.0"><part-list><score-part id="P1"><part-name>Cello</part-name></score-part></part-list><part id="P1">'+notes+'</part></score-partwise>','Morgen kommt der Weihnachtsmann')
-    await play()
+    if(listen)await sound()
+    await show(arrangement(song),song[0])
+    say(song[1]+' · '+song[2]+' · '+events.length+' Noten')
+    if(listen)await play()
   }catch(e){fail(e)}
 }
+let grid
+songs.forEach((song,i)=>{
+  if([0,3,6].includes(i)){
+    const title=document.createElement('h3')
+    title.textContent=({0:'Zum Einstieg',3:'Weihnachtslieder',6:'Klassik und traditionelle Melodien'})[i]
+    grid=document.createElement('div')
+    grid.style.cssText='display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,255px),1fr));gap:10px'
+    library.append(title,grid)
+  }
+  const b=document.createElement('button')
+  b.className='alt'
+  b.style.cssText='display:block;text-align:left;padding:17px;border-left:4px solid '+(i<3?'#388878':i<6?'#d66839':'#e9ad56')
+  b.textContent=song[0]
+  const info=document.createElement('span')
+  info.style.cssText='display:block;font:14px/1.5 system-ui;margin-top:6px'
+  info.textContent=song[1]+' · '+song[2]
+  b.append(info);grid.append(b)
+  b.onclick=()=>openSong(song)
+})
+$('demo').onclick=()=>openSong(songs[3],true)
