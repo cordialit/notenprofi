@@ -3,15 +3,31 @@
 Von der Note zum Klang - eine Hilfe um Noten zu lesen und zu verstehen.
 Eine browserbasierte Übungshilfe für Cello im Bassschlüssel. Ziel ist, eine einzelne Stimme aus einem Foto oder PDF lokal zu lesen und hörbar zu machen.
 
-[Gerätetest öffnen](https://cordialit.github.io/notenprofi/)
+[Cellostudio öffnen](https://cordialit.github.io/notenprofi/) · [Gerätetest](https://cordialit.github.io/notenprofi/geraet.html)
 
-## Entwicklungsstand vom 17.12.2026
+## Version 0.1 · 17.12.2026
 
-GitHub Pages veröffentlicht main aus dem Stammverzeichnis. index.html prüft Browserfunktionen und spielt auf Wunsch einen 440-Hz-Ton. isolation.js setzt für lokale Seiten und Worker im Projektpfad COOP und COEP. Beim ersten Besuch kann die Seite einmal neu laden. In Chrome auf macOS wechselten Seitenisolierung und gemeinsamer Speicher von Nein auf Ja. Der Test lädt keine Erkennungsmodelle.
+1. PDF oder Bild öffnen, alternativ die Kamera verwenden. Unkomprimiertes MusicXML kann die Erkennung überspringen.
+2. Eine Seite wählen und bei Bedarf vom linken oberen zum rechten unteren Rand der Zeile ziehen. Schlüssel und Vorzeichen einschließen. Bei mehreren Stimmen möglichst die ganze Seite scannen.
+3. Noten erkennen, mit dem Original vergleichen, Stimme wählen. Bei Fehlern den Ausschnitt ändern und erneut scannen. MusicXML exportiert alle erkannten Stimmen.
+4. Vorspielen, einzelne Noten antippen und Tempo ändern. Das Beispiel enthält vier selbst gesetzte Takte einer traditionellen Melodie. Der Übungston ist synthetisch.
 
-## Entscheidung für den Prototyp
+### Technik und Datenschutz
 
-Zuerst die gewünschte Seite und Notenzeile wählen. PDF.js rastert nur diese Seite. Einen Worker für homr mit ONNX Runtime Web starten, das Ergebnis als MusicXML übernehmen und den Worker danach beenden. Verovio für Darstellung und Zeitmarken erproben. Bei mehreren Stimmen eine Vorschau anbieten und die Auswahl bestätigen lassen. Die Referenzimplementierung [SheetScan](https://github.com/dsalex1/sheetscan) verwendet Pyodide und für ältere Safari-Versionen einen zweiten Worker. Vor einer Übernahme auf dem iPad mit den tatsächlichen Modellen testen.
+GitHub Pages veröffentlicht main aus dem Stammverzeichnis. Unter HTTPS stellt isolation.js für Seiten und Worker im Projektpfad COOP und COEP bereit. Beim ersten Besuch kann die Seite einmal neu laden. Die App hat keinen Upload-Endpunkt. PDF, Bild und Ergebnis werden im Browser verarbeitet. Die App benötigt Internet für externe Bibliotheken und Modelle. Bei Downloads erhalten die jeweiligen Anbieter Verbindungsdaten. Modelle können im Browsercache verbleiben.
+
+- studio.js lädt PDF.js 4.10.38 und Verovio 5.6.0 von jsDelivr. Verovio setzt die ausgewählte Stimme und liefert Tonhöhen und Zeiten. Grenzen der einfachen Wiedergabe sind insbesondere Wiederholungen und Haltebögen.
+- engine/ enthält für Notenprofi angepassten [SheetScan-Quellcode](https://github.com/dsalex1/sheetscan/tree/main/web/src) von dsalex1 unter [AGPL-3.0](engine/COPYING). Die Python-Quellen pipeline.py und ort_shim.py sind als Zeichenketten in omr.worker.js enthalten. Der Worker lädt homr.zip und die ONNX-Modelle von dsalex1.github.io/sheetscan sowie Pyodide und ONNX Runtime Web von jsDelivr. Modellversionen sind an den externen Dienst gekoppelt. Vor einem dauerhaften Betrieb Versionen und Prüfsummen festlegen.
+- Bei fehlendem WebAssembly JSPI wird ein zweiter Worker mit gemeinsamem Speicher verwendet. Nach dem Scan werden die Worker beendet. Das iPad muss noch praktisch getestet werden.
+
+## Live-Test 0.1 · Chrome auf macOS
+
+- Twinkle als PDF geladen, erste Stimme im Bassschlüssel mit 42 Noten angezeigt. Start der Wiedergabe mit 95 Prozent Tempo akustisch geprüft.
+- Can-Can, Seite 4 von 5, vorletzte Zeile per Maus markiert und isoliert verarbeitet. Anzeige von 25 Noten, Hervorhebung und Stopp geprüft.
+- Beide Anzahlen entsprechen den Vorlagen. Kein vollständiger Tonhöhen- und Dauervergleich für diese beiden neuen Scans. Der folgende ausführliche MusicXML-Vergleich gilt für den Vorversuch.
+- Noch offen sind ein echtes Kamerafoto und der Test auf iPadOS.
+
+## Vorversuche mit SheetScan
 
 ## Lokale Tests
 
@@ -24,7 +40,7 @@ Die Erkennung lief separat in [SheetScan](https://dsalex1.github.io/sheetscan/).
 
 Twinkle ergab 12 Takte, F-Schlüssel auf Linie 4 und 42 von 42 passenden Cellonoten. Der Export nannte die erste Stimme „Voice“ und die zweite „Piano“. Die Klaviernoten wurden nicht bewertet. Eine automatische Auswahl anhand des Instrumentennamens wäre unzuverlässig.
 
-## Vor einer Integration
+## Lizenzhinweise und offene Punkte
 
 - [SheetScan](https://github.com/dsalex1/sheetscan) steht unter AGPL-3.0. Bei Übernahme die Quelltextbereitstellung und Lizenzhinweise einplanen.
 - [homr](https://github.com/liebharc/homr) nennt AGPL-3.0 mit Zusatzfreigabe für den homr-Unterordner und CC BY-SA 4.0 für aktuelle Gewichte. [Lizenz-FAQ](https://github.com/liebharc/homr/blob/main/LICENSE_FAQ.md) und genaue Version der eingebetteten Modelle prüfen. Kommerzielle Verwendung der Trainingsdaten ist ungeklärt.
