@@ -2,49 +2,72 @@
 <html lang="de">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Notenprofi · Gerätetest</title>
+<title>Notenprofi · Cellostudio</title>
 <style>
-body{background:#f8f4e9;color:#113e39;margin:7vh auto;padding:0 6vw;max-width:640px;font:18px/1.5 system-ui}
-h1{font: bold clamp(44px,10vw,76px) Georgia;margin:.35em 0}
-small{letter-spacing:.16em;font-weight:700}
-li{display:flex;justify-content:space-between;border-top:1px solid #b9c9bf;padding:14px 0;gap:12px}
-ul{padding:0}button{background:#13564c;color:white;border:0;border-radius:12px;font:inherit;padding:12px 24px}a{color:inherit}
+*{box-sizing:border-box}
+body{margin:0;background:#f6f3eb;color:#173c36;font:16px/1.45 system-ui}
+main,header,footer{margin:auto;max-width:1070px;padding:20px}
+header,footer,.row{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+header{border-bottom:1px solid #d5dacd;justify-content:space-between}
+.brand{font:bold 29px Georgia;letter-spacing:-1px}
+.brand b{color:#c55229}
+small{font-size:12px;letter-spacing:1.6px;font-weight:700}
+h1,h2{font:normal clamp(31px,5vw,51px)/1.08 Georgia;margin:12px 0}
+h2{font-size:27px}
+p{margin:10px 0 18px}
+button,select,.button{font:600 16px system-ui;cursor:pointer;border:none;background:#15564b;color:white;min-height:48px;padding:12px 19px;border-radius:13px;display:inline-flex;align-items:center;justify-content:center}
+button:hover,.button:hover{filter:brightness(.93)}
+button:disabled,select:disabled{opacity:.45;cursor:default}
+.alt,select{background:#e8eee8;color:#143e37;max-width:100%}
+[hidden]{display:none!important}
+.hero{background:#143f39;color:#fff9e8;padding:clamp(22px,4vw,48px);border-radius:24px;position:relative;overflow:hidden}
+.hero svg{position:absolute;width:37%;right:0;top:0;height:100%;pointer-events:none}
+.hero>div{position:relative;max-width:67%}
+.hero button{color:#153b32;background:#ffc785}
+.hero .alt{background:#346259;color:white}
+section{padding:22px;border-radius:20px;background:white;margin-bottom:16px}
+#msg{padding:12px 2px;overflow-wrap:anywhere}
+#preview{max-width:750px;border:1px solid #d6ddd4;position:relative;margin:15px auto;cursor:crosshair;touch-action:none;user-select:none;overflow:hidden}
+canvas{display:block;width:100%}
+#box{position:absolute;pointer-events:none;outline:3px solid #da5c2c;box-shadow:0 0 0 150vmax #123b375c}
+#score{overflow:auto;margin:18px auto}
+#score svg{display:block}
+#score .active,#score .active *{color:#df4d19!important;fill:#df4d19!important;stroke:#df4d19!important}
+#score .note{cursor:pointer}
+#score .note:hover{color:#168471;fill:#168471}
+footer,a{color:#48635e;font-size:14px}
+input{accent-color:#ce542c;vertical-align:middle}
+.controls{position:sticky;bottom:0;background:#fff;padding:12px 0;border-top:1px solid #dee5de;z-index:2}
+progress{accent-color:#15564b;width:100%}
+@media(max-width:680px){main,header,footer{padding:12px}.hero svg{display:none}.hero>div{max-width:none}section{padding:14px}.row{gap:8px}button,select{padding:10px 13px}}
 </style>
-<main><small>CELLO &nbsp; / &nbsp; TECHNIKTEST 01</small>
-<h1>Notenprofi</h1>
-<p>Welche Funktionen stehen auf diesem Gerät fürs Notenlesen zur Verfügung? Der Test bleibt im Browser.</p>
-<ul id="checks"></ul>
-<button id="play">♫ &nbsp; Kammerton A hören</button>
-<p id="result" role="status"></p>
-<p>Dieser Test prüft die Browserfunktionen. Die automatische Notenerkennung ist noch nicht integriert. Für Safari mit gemeinsamem Speicher muss die Seite isoliert laufen.</p>
-<a href="https://github.com/cordialit/notenprofi">Zum Projekt auf GitHub</a></main>
-<p id="isolation" role="status"></p>
-<script>
-if (!window.crossOriginIsolated && location.protocol==='https:' && 'serviceWorker' in navigator) {
- const hint=document.querySelector('#isolation')
- hint.textContent='Gemeinsamen Speicher vorbereiten …'
- navigator.serviceWorker.register('./isolation.js').then(()=>navigator.serviceWorker.ready).then(()=>{
-   if(!sessionStorage.getItem('isolation-retry')){
-     sessionStorage.setItem('isolation-retry','1')
-     location.reload()
-   }else hint.textContent='Isolierung noch nicht aktiv. Bitte Tab schließen und erneut öffnen.'
- }).catch(()=>hint.textContent='Isolierung konnte nicht gestartet werden.')
-}
-
-for(const [name,ok] of Object.entries({'Sicherer Kontext':window.isSecureContext,'WebAssembly':window.WebAssembly,'Web Worker':window.Worker,'Seitenisolierung':window.crossOriginIsolated,'Gemeinsamer Speicher':window.SharedArrayBuffer,'Audio':window.AudioContext})){
- const row=document.createElement('li'),v=document.createElement('b');
- v.textContent=ok?'Ja':'Nein';row.append(name,v);document.querySelector('#checks').append(row)
-}
-let ctx;
-document.querySelector('#play').onclick=async()=>{
- const out=document.querySelector('#result');
- try{
- ctx??=new AudioContext();await ctx.resume();
- const o=ctx.createOscillator(),g=ctx.createGain(),t=ctx.currentTime;
- o.connect(g).connect(ctx.destination);o.frequency.value=440;
- g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(.09,t+.03);
- g.gain.linearRampToValueAtTime(0,t+.9);o.start();o.stop(t+1);
- out.textContent='440 Hz · Wenn du den Ton hörst, funktioniert die Wiedergabe.'
- }catch{out.textContent='Audio konnte nicht gestartet werden.'}
-}
-</script></html>
+<header><div class="brand"><b>♫</b> Notenprofi</div><small>CELLO &nbsp; / &nbsp; 0.1</small></header>
+<main>
+<section class="hero">
+<svg viewBox="0 0 330 260" aria-hidden="true"><g transform="rotate(-16 150 120)" fill="none" stroke="#88ac94" stroke-width="2">
+<path d="M10 95H410M10 115H410M10 135H410M10 155H410M10 175H410"/>
+<g fill="#ffc785" stroke="#ffc785" stroke-width="4"><ellipse cx="92" cy="155" rx="14" ry="10"/><ellipse cx="210" cy="115" rx="14" ry="10"/><path d="M105 155V60L223 20V115M105 68L223 28" fill="none"/></g><circle cx="280" cy="189" r="13" fill="#ed8455" stroke="none"/></g></svg>
+<div><small>DEIN ÜBUNGSRAUM</small><h1>Vom Blatt zum Klang</h1>
+<p>Wähle eine Notenzeile aus und höre sie in deinem Tempo.</p>
+<div class="row"><button id="open">＋ Datei öffnen</button><button class="alt" id="photo">Foto aufnehmen</button><button class="alt" id="demo">Beispiel hören</button></div>
+<input hidden id="file" type="file" accept=".pdf,.musicxml,.xml,image/*"><input hidden id="camera" type="file" accept="image/*" capture="environment"></div></section>
+<div id="msg" role="status">PDF, Bild oder MusicXML · Deine Noten werden im Browser verarbeitet.</div>
+<progress hidden id="busy"></progress>
+<section hidden id="sheet">
+<div class="row"><h2 id="name"></h2><select id="page" aria-label="Seite"></select><button class="alt" id="reset">Ganze Seite</button></div>
+<p>Ziehe einen Rahmen um die Zeile. Lass Schlüssel, Vorzeichen und etwas weißen Rand im Bild. Auf dem Tablet kannst du am Seitenrand scrollen.</p>
+<div id="preview"><canvas id="canvas"></canvas><div id="box" hidden></div></div>
+<div class="row"><button id="scan">Noten erkennen</button><button class="alt" id="cancel" hidden>Abbrechen</button><span id="status" role="status"></span></div>
+<p>Der erste Scan lädt etwa 150 MB Modelle plus Laufzeitumgebung. Bitte im WLAN starten.</p>
+</section>
+<section hidden id="music">
+<div class="row"><h2 id="title"></h2><select aria-label="Stimme" id="part"></select><a download="Notenprofi.musicxml" id="save">MusicXML speichern</a></div>
+<div id="score"></div>
+<div class="controls row"><button id="play">▶ Vorspielen</button><button class="alt" id="stop">■ Stopp</button>
+<label>Tempo <input type="range" min="25" max="150" step="5" value="100" id="speed"> <output id="rate">100 %</output></label><span id="position"></span></div>
+<p>Tippe eine Note an, um sie einzeln zu hören. Prüfe erkannte Noten am Original. Der Übungston ist synthetisch.</p>
+</section>
+<footer><a href="geraet.html">Gerätetest</a><a href="https://github.com/cordialit/notenprofi">Quellcode</a><a href="https://github.com/dsalex1/sheetscan">SheetScan</a><a href="https://github.com/liebharc/homr">homr</a><a href="engine/COPYING">Worker-Lizenz AGPL-3.0</a><span>Externe Downloads von jsDelivr und GitHub Pages</span></footer>
+</main>
+<script type="module" src="./studio.js"></script>
+</html>
