@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="de">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Notenprofi · Gerätetest</title>
+<style>
+body{background:#f8f4e9;color:#113e39;margin:7vh auto;padding:0 6vw;max-width:640px;font:18px/1.5 system-ui}
+h1{font: bold clamp(44px,10vw,76px) Georgia;margin:.35em 0}
+small{letter-spacing:.16em;font-weight:700}
+li{display:flex;justify-content:space-between;border-top:1px solid #b9c9bf;padding:14px 0;gap:12px}
+ul{padding:0}button{background:#13564c;color:white;border:0;border-radius:12px;font:inherit;padding:12px 24px}a{color:inherit}
+</style>
+<main><small>CELLO &nbsp; / &nbsp; TECHNIKTEST 01</small>
+<h1>Notenprofi</h1>
+<p>Welche Funktionen stehen auf diesem Gerät fürs Notenlesen zur Verfügung? Der Test bleibt im Browser.</p>
+<ul id="checks"></ul>
+<button id="play">♫ &nbsp; Kammerton A hören</button>
+<p id="result" role="status"></p>
+<p>Dieser Test prüft die Browserfunktionen. Die automatische Notenerkennung ist noch nicht integriert. Für Safari mit gemeinsamem Speicher muss die Seite isoliert laufen.</p>
+<a href="https://github.com/cordialit/notenprofi">Zum Projekt auf GitHub</a></main>
+<script>
+for(const [name,ok] of Object.entries({'Sicherer Kontext':window.isSecureContext,'WebAssembly':window.WebAssembly,'Web Worker':window.Worker,'Seitenisolierung':window.crossOriginIsolated,'Gemeinsamer Speicher':window.SharedArrayBuffer,'Audio':window.AudioContext})){
+ const row=document.createElement('li'),v=document.createElement('b');
+ v.textContent=ok?'Ja':'Nein';row.append(name,v);document.querySelector('#checks').append(row)
+}
+let ctx;
+document.querySelector('#play').onclick=async()=>{
+ const out=document.querySelector('#result');
+ try{
+ ctx??=new AudioContext();await ctx.resume();
+ const o=ctx.createOscillator(),g=ctx.createGain(),t=ctx.currentTime;
+ o.connect(g).connect(ctx.destination);o.frequency.value=440;
+ g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(.09,t+.03);
+ g.gain.linearRampToValueAtTime(0,t+.9);o.start();o.stop(t+1);
+ out.textContent='440 Hz · Wenn du den Ton hörst, funktioniert die Wiedergabe.'
+ }catch{out.textContent='Audio konnte nicht gestartet werden.'}
+}
+</script></html>
