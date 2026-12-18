@@ -301,7 +301,7 @@ function render(scroll=true){
 }
 $('part').onchange=()=>{try{render()}catch(e){fail(e)}}
 const controls=document.querySelector('.controls')
-document.querySelector('header small').textContent='CELLO  /  0.2.2'
+document.querySelector('header small').textContent='CELLO  /  0.2.3'
 const toolbar=document.createElement('div')
 toolbar.className='row'
 toolbar.style.cssText='width:100%;gap:8px'
@@ -309,7 +309,7 @@ toolbar.innerHTML=`
 <button class="alt" id="home" aria-label="Zum Anfang">|◀</button>
 <button class="alt" id="prev" aria-label="Voriger Takt">−1 Takt</button>
 <button class="alt" id="next" aria-label="Nächster Takt">+1 Takt</button>
-<select id="instrument" aria-label="Klang"><option value="cello">Cello</option><option value="tone">Übungston</option></select>
+<select id="instrument" aria-label="Klang"><option value="section">Cello · Ensemble</option><option value="cello">Cello · bisher</option><option value="synth">Cello · Synthese</option><option value="tone">Übungston</option></select>
 <label><input type="checkbox" id="repeat"> ↻ Schleife</label>
 <label>Von <select aria-label="Erster Takt" id="first"></select></label>
 <label>bis <select aria-label="Letzter Takt" id="last"></select></label>`
@@ -318,7 +318,7 @@ const audioHint=document.createElement('div')
 audioHint.setAttribute('role','status')
 controls.append(audioHint)
 controls.nextElementSibling.textContent='Tippe eine Note an, um sie zu hören und dort zu starten. Während der Wiedergabe springst du direkt zur Note. Prüfe erkannte Noten am Original.'
-document.querySelector('footer').insertAdjacentHTML('beforeend','<span>Cello · <a href="https://github.com/nbrosowsky/tonejs-instruments">Tonejs-Instruments, N. P. Brosowsky</a> · <a href="https://creativecommons.org/licenses/by/3.0/">CC BY 3.0</a> · Tonhöhe, Klang und Länge angepasst</span>')
+document.querySelector('footer').insertAdjacentHTML('beforeend','<span>Cello-Ensemble und Synthese · <a href="https://github.com/sgossner/VSCO-2-CE">VSCO 2 CE (CC0)</a></span><span>Cello · <a href="https://github.com/nbrosowsky/tonejs-instruments">Tonejs-Instruments, N. P. Brosowsky</a> · <a href="https://creativecommons.org/licenses/by/3.0/">CC BY 3.0</a> · Tonhöhe, Klang und Länge angepasst</span>')
 const style=document.createElement('style')
 style.textContent=`
 .controls button,.controls select{padding:9px 12px;min-height:44px}
@@ -339,6 +339,41 @@ const roots=[36,38,41,43,45,47,48,50,53,55,57,59,61,62,64,67,69,71,72]
 const attackSkip={55:.135,59:.175,61:.085,64:.095}
 const correction={41:2.5,50:1,59:2,62:-3,72:-2}
 function rateFor(p,root){return 2**((100*(p-root)+(correction[root]||0))/1200)}
+// VSCO 2 CE, soft sustained cellos. File octaves are one below scientific pitch.
+// MIDI: [file, median tuning adjustment in cents, gain, source offset].
+const section={
+  36:['C1',0,4,.37],40:['E1',0,8,.35],43:['G1',0,3,.34],
+  47:['B1',-2,2.5,.32],50:['D2',-2,4,.32],53:['F2',0,5,.36],
+  57:['A2',0,4,.32],60:['C3',0,5,.25],64:['E3',-4,5,.18],
+  67:['G3',0,3.4,.22],71:['B3',-2,6,.28],74:['D4',2,6,.32],77:['F4',-4,4.5,.28]
+}
+const positions=Object.keys(section).map(Number)
+const sectionURL='https://raw.githubusercontent.com/sgossner/VSCO-2-CE/440300901dfe9275fd84e0b7763af1f8443ae62e/Strings/Cello%20Section/susvib/susvib_'
+// Relative harmonic amplitudes measured from the first three seconds of each recording.
+const spectra={
+  36:[2,46,94,30,100,39,11,12,18,10,15,12,10,5,4,6,4,4,4,5,5,2,2,1],
+  40:[39,72,100,83,16,8,22,14,13,10,4,4,2,3,4,2,2,1,1,2,1,1,2,1],
+  43:[100,56,18,16,2,11,5,4,3,2,3,1,1,1,1,1,1,1,1,1,0,1,0,0],
+  47:[100,38,83,11,20,11,7,3,8,5,2,2,1,1,1,1,1,0,0,1,1,0,0,0],
+  50:[100,58,36,41,23,4,7,6,3,2,2,3,2,1,1,1,1,1,1,0,0,0,0,0],
+  53:[65,100,26,69,63,20,17,6,4,15,5,4,2,4,2,2,2,1,1,1,1,1,0,0],
+  57:[100,86,18,19,11,5,2,3,5,2,2,1,2,1,0,0,0,0,0,0,0,0],
+  60:[100,31,62,44,23,13,11,6,4,4,5,4,2,1,1,1,1,0],
+  64:[100,45,49,21,16,2,4,3,1,1,2,1,1,0],
+  67:[100,43,14,9,5,5,1,2,1,1,1,0],
+  71:[100,43,39,17,12,6,7,4,2],
+  74:[100,36,33,16,7,3,2],
+  77:[100,14,16,7,3,1]
+}
+function celloWave(p){
+  const hi=positions.find(k=>k>=p)??positions.at(-1)
+  const lo=positions.slice().reverse().find(k=>k<=p)??positions[0]
+  const mix=(p-lo)/(hi-lo||1),imag=new Float32Array(25)
+  for(let i=1;i<imag.length;i++){
+    imag[i]=((spectra[lo][i-1]||0)*(1-mix)+(spectra[hi][i-1]||0)*mix)/100
+  }
+  return audio.createPeriodicWave(new Float32Array(25),imag)
+}
 function smoothLoop(buffer,root){
   // Match a similar waveform near the end of the sustained sound.
   const sr=buffer.sampleRate,x=buffer.getChannelData(0)
@@ -364,15 +399,18 @@ function smoothLoop(buffer,root){
   }
   return {buffer,start:start/sr,end:end/sr}
 }
-function rootFor(p){return roots.reduce((a,b)=>Math.abs(a-p)<=Math.abs(b-p)?a:b)}
+function rootFor(p,ensemble=false){return (ensemble?positions:roots).reduce((a,b)=>Math.abs(a-p)<=Math.abs(b-p)?a:b)}
 async function sound(){
   audio??=new AudioContext()
   await audio.resume()
 }
 async function prepare(notes,id){
   await sound()
-  if(id!==generation||$('instrument').value==='tone')return
-  const required=new Set(notes.map(n=>rootFor(n.p)))
+  const mode=$('instrument').value,ensemble=mode==='section'
+  if(id!==generation||mode==='tone')return
+  if(mode==='synth'){audioHint.textContent='Cello · Synthese';return}
+  if(bank.mode!==mode){bank.clear();bank.mode=mode}
+  const required=new Set(notes.map(n=>rootFor(n.p,ensemble)))
   for(const key of bank.keys())if(!required.has(key)&&notes===events)bank.delete(key)
   try{
     for(const key of required){
@@ -380,38 +418,49 @@ async function prepare(notes,id){
       if(bank.has(key))continue
       audioHint.textContent='Celloklang wird geladen …'
       const file='C Cs D Ds E F Fs G Gs A As B'.split(' ')[key%12]+(Math.floor(key/12)-1)
-      const res=await fetch('https://nbrosowsky.github.io/tonejs-instruments/samples/cello/'+file+'.mp3',{signal:AbortSignal.timeout(12000)})
+      const url=ensemble?sectionURL+section[key][0]+'_v1_1.wav':'https://nbrosowsky.github.io/tonejs-instruments/samples/cello/'+file+'.mp3'
+      const res=await fetch(url,{signal:AbortSignal.timeout(12000)})
       if(!res.ok)throw Error(file+' HTTP '+res.status)
       const buffer=await audio.decodeAudioData(await res.arrayBuffer())
-      if(id===generation)bank.set(key,smoothLoop(buffer,key))
+      if(id!==generation)return
+      // Retain only the sustained opening to limit iPad memory usage.
+      if(ensemble){
+        const clip=audio.createBuffer(1,Math.min(buffer.length,3*buffer.sampleRate),buffer.sampleRate)
+        clip.copyToChannel(buffer.getChannelData(0).subarray(0,clip.length),0)
+        bank.set(key,smoothLoop(clip,key))
+      }else bank.set(key,smoothLoop(buffer,key))
     }
     if(id===generation)audioHint.textContent='Cello · '+required.size+' Klangproben bereit'
   }catch(error){
     if(id!==generation)return
-    $('instrument').value='tone'
-    audioHint.textContent='Celloklang nicht erreichbar. Der Übungston ist aktiv. '+error.message
+    $('instrument').value='synth'
+    audioHint.textContent='Celloklang nicht erreichbar. Synthese ist aktiv. '+error.message
   }
 }
 function tone(p,t,d){
   if(d<.003)return
-  const root=rootFor(p),sample=$('instrument').value==='cello'&&bank.get(root)
+  const mode=$('instrument').value,ensemble=mode==='section'
+  const root=rootFor(p,ensemble),sample=(ensemble||mode==='cello')&&bank.get(root)
+  const skip=ensemble?section[root][3]:(attackSkip[root]||0)
   const o=sample?audio.createBufferSource():audio.createOscillator(),g=audio.createGain()
   if(sample){
     o.buffer=sample.buffer
-    const ratio=rateFor(p,root)
+    const ratio=ensemble?2**(((p-root)*100+section[root][1])/1200):rateFor(p,root)
     o.playbackRate.value=ratio
-    if((attackSkip[root]||0)+d*ratio>sample.end){
+    if(skip+d*ratio>sample.end){
       o.loop=true;o.loopStart=sample.start;o.loopEnd=sample.end
     }
   }else{
-    o.type='triangle';o.frequency.value=440*2**((p-69)/12)
+    if(mode==='synth')o.setPeriodicWave(celloWave(p))
+    else o.type='triangle'
+    o.frequency.value=440*2**((p-69)/12)
   }
-  const vol=sample ? .64 : .14
+  const vol=ensemble?section[root][2]:sample ? .64 : .14
   g.gain.setValueAtTime(0,t)
-  g.gain.linearRampToValueAtTime(vol,t+Math.min(.015,d/4))
+  g.gain.linearRampToValueAtTime(vol,t+Math.min(ensemble||mode==='synth' ? .032 : .015,d/4))
   g.gain.setValueAtTime(vol,t+d-Math.min(.065,d/3))
   g.gain.linearRampToValueAtTime(0,t+d)
-  if(sample){
+  if(sample&&!ensemble){
     const shelf=audio.createBiquadFilter()
     shelf.type='highshelf';shelf.frequency.value=2200
     shelf.gain.value=-Math.min(7,Math.max(1,(p-43)*.35))
@@ -419,7 +468,7 @@ function tone(p,t,d){
   }else o.connect(g)
   g.connect(audio.destination)
   voicesGain.set(o,g.gain);voices.add(o);o.onended=()=>{voices.delete(o);g.disconnect()}
-  if(sample)o.start(t,attackSkip[root]||0)
+  if(sample)o.start(t,skip)
   else o.start(t)
   o.stop(t+d)
 }
