@@ -301,7 +301,7 @@ function render(scroll=true){
 }
 $('part').onchange=()=>{try{render()}catch(e){fail(e)}}
 const controls=document.querySelector('.controls')
-document.querySelector('header small').textContent='CELLO  /  0.3.2'
+document.querySelector('header small').textContent='CELLO  /  0.3.3'
 const toolbar=document.createElement('div')
 toolbar.className='row'
 toolbar.style.cssText='width:100%;gap:8px'
@@ -529,21 +529,24 @@ function startBall(a,b,begin,interval,total){
       else hi=mid
     }
     const here=path[Math.max(0,lo-1)]
-    let next=path[lo]||($('repeat').checked?path[0]:null)
+    const next=path[lo]
     let u=0,lift=0
     if(total&&now<base){
       const phase=Math.max(0,now-begin)/interval%1
       lift=22*4*phase*(1-phase)
     }else if(lo&&next){
-      const target=lo===path.length?b+next.t-a:next.t
+      const target=next.t
       // Hold during a written rest and cue the next entry just before it sounds.
       const launch=target-here.until>.045?Math.max(here.t,target-.22*speed):here.t
       u=Math.max(0,Math.min(1,(t-launch)/(target-launch)))
       lift=Math.min(32,13+20*(target-launch)/speed)*4*u*(1-u)
     }
     const finalNote=lo>0&&!next&&now>=base
-    if(finalNote&&t>=here.until){
+    // Never move back to the first note before the audio clock wraps.
+    const release=Math.min(here.until,b)
+    if((finalNote&&t>=release)||(!lo&&now>=base&&$('repeat').checked)){
       ball.hidden=true
+      if($('repeat').checked)ballFrame=requestAnimationFrame(draw)
       return
     }
     const box=score.getBoundingClientRect()
@@ -554,10 +557,10 @@ function startBall(a,b,begin,interval,total){
     let [x,y]=pos(here)
     if(finalNote){
       // Start at the notehead and rise for the entire written duration.
-      const progress=(t-here.t)/(here.until-here.t)
+      const progress=(t-here.t)/(release-here.t)
       y+=4
       lift=Math.max(0,Math.min(42,y-9))*progress*(1.4-.4*progress)
-    }else if(next===path.at(-1)&&!$('repeat').checked){
+    }else if(next===path.at(-1)){
       lift-=4*u
     }
     if(u>0){
