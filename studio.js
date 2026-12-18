@@ -166,7 +166,9 @@ async function scan(){
   worker.postMessage({pages:[bytes],port},port?[bytes,port]:[bytes])
 }
 $('scan').onclick=()=>scan().catch(fail)
-async function show(text,name){
+let librarySource=null
+async function show(text,name,source=null){
+  librarySource=source
   lock(true);say('Notenbild wird vorbereitet …')
   xml=new DOMParser().parseFromString(text,'application/xml')
   const parts=[...xml.querySelectorAll('score-partwise > part')]
@@ -303,7 +305,7 @@ function render(scroll=true){
 }
 $('part').onchange=()=>{try{render()}catch(e){fail(e)}}
 const controls=document.querySelector('.controls')
-document.querySelector('header small').textContent='CELLO  /  0.4.2'
+document.querySelector('header small').textContent='CELLO  /  0.4.3'
 const toolbar=document.createElement('div')
 toolbar.className='row'
 toolbar.style.cssText='width:100%;gap:8px'
@@ -878,7 +880,7 @@ async function openSong(song,listen=false){
   library.hidden=true;toggle.setAttribute('aria-expanded','false')
   try{
     if(listen)await sound()
-    await show(arrangement(song),song[0])
+    await show(arrangement(song),song[0],song)
     say(song[1]+' · '+song[2]+' · '+events.length+' Noten')
     if(listen)await play(offset,true)
   }catch(e){fail(e)}
@@ -940,7 +942,7 @@ function installEditor(){
   ed.id='editor';ed.hidden=true
   $('msg').after(ed)
   ed.innerHTML=`
-  <div class="row"><h2>Mein Notenblatt</h2><button id="fresh" class="alt">Neues Stück</button><button id="closeEd" class="alt">Schließen</button></div>
+  <div class="row"><h2>Mein Notenblatt</h2><select id="sessionsEd" aria-label="Entwürfe dieser Sitzung" hidden></select><button id="fresh" class="alt">Neues Stück</button><button id="closeEd" class="alt">Schließen</button></div>
   <div class="row">
     <input id="piece" aria-label="Titel" placeholder="Titel" maxlength="100">
     <input id="author" aria-label="Komponist" placeholder="Komponist/in" maxlength="100">
@@ -1036,7 +1038,7 @@ function installEditor(){
     link=URL.createObjectURL(new Blob([serialize()],{type:'application/xml'}))
     $('downloadEd').href=link;$('downloadEd').download=title()+'.musicxml'
   }
-  function paint(){
+  function paint(preserveScroll=false){
     const area=$('draft'),w=Math.max(260,area.clientWidth),cols=Math.max(3,Math.floor((w-52)/56))
     const [num,den]=$('meter').value.split('/').map(Number),size=num*32/den
     const width=(w-52)/cols,rows=Math.ceil((notes.length+1)/cols)
@@ -1082,7 +1084,7 @@ function installEditor(){
         natural(Math.max(14,Math.min(35,18+Math.round((146-y%200)/6))))
       }
     }
-    if(selected<0)area.scrollTop=area.scrollHeight
+    if(selected<0&&!preserveScroll)area.scrollTop=area.scrollHeight
     $('editInfo').textContent=selected<0?'Takt '+(1+Math.floor(sum/size))+' · '+notes.length+' Einträge':'Ersetzen · Nr. '+(selected+1)
     $('undoEd').disabled=!undo.length;$('redoEd').disabled=!redo.length
     $('deleteEd').disabled=!notes.length;$('listenEd').disabled=!notes.some(n=>!n.rest)
@@ -1090,7 +1092,7 @@ function installEditor(){
   }
   $('keysEd').onchange=()=>{$('pianoEd').hidden=$('octEd').hidden=!$('keysEd').checked}
   $('octEd').onchange=piano
-  $('meter').onchange=paint
+  $('meter').onchange=()=>paint()
   $('tonic').onchange=()=>{piano();paint()}
   for(const id of ['piece','author','bpm'])$(id).oninput=exportFile
   $('undoEd').onclick=()=>history(undo,redo)
@@ -1099,24 +1101,22 @@ function installEditor(){
   $('appendEd').onclick=()=>{selected=-1;paint()}
   $('deleteEd').onclick=()=>change(notes.filter((_,i)=>i!==(selected<0?notes.length-1:selected)))
   $('fresh').onclick=()=>{
+    if(current!=='own'){switchDraft('own');if(notes.length){say('Dein eigener Entwurf ist wieder geöffnet.');return}}
     if(notes.length&&!confirm('Entwurf ersetzen? Speichere ihn vorher als MusicXML.'))return
     notes=[];selected=-1;undo=[];redo=[]
+    if($('sessionsEd').length)$('sessionsEd').options[0].text='Mein Stück'
     $('piece').value=$('author').value='';$('meter').value='4/4';$('tonic').value='0';$('bpm').value=88
     piano();paint()
   }
   $('saveEd').onclick=()=>$('downloadEd').click()
   $('loadEd').onclick=()=>$('draftFile').click()
-  $('draftFile').onchange=async e=>{
-    const f=e.target.files[0];if(!f)return
-    e.target.value=''
-    try{
-      const doc=new DOMParser().parseFromString(await f.text(),'application/xml')
+  function loadScore(doc,song=null){
       const val=k=>doc.querySelector(k)?.textContent
       const meter=val('beats')+'/'+val('beat-type')
-      if(doc.querySelector('parsererror,chord,backup,forward,grace,time-modification')||doc.querySelectorAll('score-partwise > part').length!==1||val('divisions')!=='8'||!['4/4','3/4','2/4','6/8'].includes(meter)||!['0','1','2','-1','-2'].includes(val('fifths')))throw Error()
+      if(doc.querySelector('parsererror,chord,backup,forward,grace,time-modification')||doc.querySelectorAll('score-partwise > part').length!==1||!['2','8'].includes(val('divisions'))||doc.querySelectorAll('divisions').length!==1||!['4/4','3/4','2/4','6/8'].includes(meter)||!['0','1','2','-1','-2'].includes(val('fifths')))throw Error()
       const list=[]
       for(const node of doc.querySelectorAll('note')){
-        const d=Number(node.querySelector('duration')?.textContent)
+        const d=Number(node.querySelector('duration')?.textContent)*8/Number(val('divisions'))
         const n=node.querySelector('rest')?{rest:true,d}:{step:node.querySelector('step').textContent,o:Number(node.querySelector('octave').textContent),a:Number(node.querySelector('alter')?.textContent||0),d}
         if(!Number.isInteger(d)||d<1||d>48||(!n.rest&&(!/^[A-G]$/.test(n.step)||!Number.isInteger(n.o)||n.o<2||n.o>5||![-1,0,1].includes(n.a))))throw Error()
         if(n.rest&&/^draft-\d+-[1-9]\d*$/.test(node.id)&&list.at(-1)?.rest)list.at(-1).d+=d
@@ -1124,11 +1124,41 @@ function installEditor(){
         else list.push(n)
       }
       if(!list.length||list.some(n=>![2,3,4,6,8,12,16,24,32,48].includes(n.d)))throw Error()
-      if(notes.length&&!confirm('Aktuellen Entwurf durch die Datei ersetzen?'))return
-      $('piece').value=val('work-title')||'';$('author').value=val('creator')||''
+      if(!song&&current!=='own')switchDraft('own')
+      if(!song&&notes.length&&!confirm('Aktuellen Entwurf durch die Datei ersetzen?'))return
+      $('piece').value=song?.[0]||val('work-title')||'';$('author').value=song?.[1]||val('creator')||''
       $('bpm').value=Number(doc.querySelector('sound')?.getAttribute('tempo'))||88
       $('meter').value=meter;$('tonic').value=val('fifths')
       notes=list;selected=-1;undo=[];redo=[];piano();paint()
+  }
+  const drafts=new Map(),fields=['piece','author','meter','tonic','bpm']
+  let current='own'
+  function switchDraft(key,song=null){
+    if(key===current)return
+    drafts.set(current,{notes,undo,redo,selected,values:fields.map(id=>$(id).value)})
+    const saved=drafts.get(key)
+    if(saved){
+      ;({notes,undo,redo,selected}=saved)
+      fields.forEach((id,i)=>$(id).value=saved.values[i])
+    }else loadScore(xml,song)
+    current=key
+    drafts.delete(key)
+    const menu=$('sessionsEd')
+    menu.replaceChildren(new Option(title(),key))
+    for(const [id,d] of drafts)menu.add(new Option(d.values[0]||'Mein Stück',id))
+    menu.hidden=false
+    piano();paint();$('draft').scrollTop=0
+  }
+  $('sessionsEd').onchange=e=>{halt();switchDraft(e.target.value)}
+  $('piece').addEventListener('input',()=>{
+    if($('sessionsEd').length)$('sessionsEd').options[0].text=title()
+  })
+  $('draftFile').onchange=async e=>{
+    const f=e.target.files[0];if(!f)return
+    e.target.value=''
+    try{
+      loadScore(new DOMParser().parseFromString(await f.text(),'application/xml'))
+      if($('sessionsEd').length)$('sessionsEd').options[0].text=title()
     }catch{alert('Bitte hier nur Entwürfe aus diesem Editor öffnen. Für andere MusicXML-Dateien nutze „Datei öffnen“.')}
   }
   $('listenEd').onclick=async()=>{
@@ -1137,8 +1167,15 @@ function installEditor(){
   }
   $('closeEd').onclick=()=>{halt();ed.hidden=true;say('Entwurf bleibt bis zum Neuladen im Editor. Zum Behalten als MusicXML speichern.')}
   launch.onclick=()=>{
-    stop();$('music').hidden=$('sheet').hidden=library.hidden=true
-    ed.hidden=false;piano();paint();ed.scrollIntoView({block:'start'})
+    const song=!$('music').hidden&&librarySource
+    stop()
+    if(song){
+      try{switchDraft('song'+songs.indexOf(song),song)}
+      catch{say('Das Stück konnte nicht in den Editor übernommen werden.');return}
+    }
+    $('music').hidden=$('sheet').hidden=library.hidden=true
+    ed.hidden=false;piano();paint();if(song)$('draft').scrollTop=0
+    ed.scrollIntoView({block:'start'})
     say('Entwurf vor dem Neuladen als MusicXML speichern.')
   }
   const back=document.createElement('button')
@@ -1152,6 +1189,6 @@ function installEditor(){
     else return
     e.preventDefault()
   })
-  new ResizeObserver(()=>{if(!ed.hidden)paint()}).observe($('draft'))
+  new ResizeObserver(()=>{if(!ed.hidden)paint(true)}).observe($('draft'))
 }
 installEditor()
