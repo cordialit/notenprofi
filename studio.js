@@ -296,12 +296,12 @@ function render(scroll=true){
   if(!events.length)throw Error('Keine spielbaren Noten in dieser Stimme.')
   $('music').hidden=false;lock(false)
   say('Bereit · '+events.length+' Noten. Bitte mit der Vorlage vergleichen.')
-  configure(tk,score,scroll)
+  configure(tk,score,scroll,doc)
   if(scroll)$('music').scrollIntoView({block:'start'})
 }
 $('part').onchange=()=>{try{render()}catch(e){fail(e)}}
 const controls=document.querySelector('.controls')
-document.querySelector('header small').textContent='CELLO  /  0.2.5'
+document.querySelector('header small').textContent='CELLO  /  0.3.0'
 const toolbar=document.createElement('div')
 toolbar.className='row'
 toolbar.style.cssText='width:100%;gap:8px'
@@ -314,6 +314,14 @@ toolbar.innerHTML=`
 <label>Von <select aria-label="Erster Takt" id="first"></select></label>
 <label>bis <select aria-label="Letzter Takt" id="last"></select></label>`
 controls.append(toolbar)
+const rhythm=document.createElement('div')
+rhythm.className='row'
+rhythm.innerHTML=`
+<label><input type="checkbox" id="metro"> Metronom</label>
+<label>Einzählen <select id="lead"><option value="0">Aus</option><option value="1">1 Takt</option><option value="2">2 Takte</option></select></label>
+<label>Klick <input type="range" id="clickLevel" min="0" max="100" value="45" aria-label="Klicklautstärke"></label>
+<output id="count" aria-label="Einzählen"></output>`
+controls.append(rhythm)
 const audioHint=document.createElement('div')
 audioHint.setAttribute('role','status')
 controls.append(audioHint)
@@ -323,7 +331,9 @@ const style=document.createElement('style')
 style.textContent=`
 .controls button,.controls select{padding:9px 12px;min-height:44px}
 .controls label{white-space:nowrap}
-#repeat{width:20px;height:20px}
+#count{font-weight:700;color:#15564b}
+#clickLevel{width:105px}
+#metro,#repeat{width:20px;height:20px}
 #position{font-variant-numeric:tabular-nums;font-weight:600}
 #score .practice .staff>path{stroke:#328678}
 @media(max-height:600px){.controls{position:static}}
@@ -486,7 +496,63 @@ function highlight(notes){
   }
   active=notes
 }
-function configure(tk,score,reset){
+let pulses=[],meters=[]
+function buildRhythm(map,measures,doc){
+  let beats=4,unit=4
+  const signatures=[...doc.querySelectorAll('score-partwise > part > measure')].map(m=>{
+    const time=m.querySelector('attributes > time')
+    if(time){
+      const n=time.querySelector('beats')?.textContent.split('+').reduce((a,b)=>a+Number(b),0)
+      const u=Number(time.querySelector('beat-type')?.textContent)
+      if(Number.isInteger(n)&&n>0&&n<=64&&u>=1&&u<=128){beats=n;unit=u}
+    }
+    const group=unit===8&&beats>=6&&beats%3===0?3:1
+    return {count:beats/group,step:4*group/unit}
+  })
+  const ids=new Map(measures.map((m,i)=>[m.id,i]))
+  const starts=new Map(map.filter(m=>m.measureOn).map(m=>[m.tstamp/1000,m.measureOn]))
+  const points=map.filter(m=>Number.isFinite(m.qstamp))
+  let cursor=0
+  pulses=[]
+  meters=bars.map((start,i)=>{
+    const stop=bars[i+1]??end
+    const meter=signatures[ids.get(starts.get(start))??i]??signatures.at(-1)??{count:4,step:1}
+    const {count,step}=meter
+    while(cursor<points.length&&points[cursor].tstamp/1000<start-.0001)cursor++
+    const first=points[cursor]
+    let j=cursor
+    const times=[]
+    // Interpolate quarter-note positions on the same timeline as the notes.
+    for(let k=0;k<=count;k++){
+      let t=start+(stop-start)*k/count
+      if(first&&Math.abs(first.tstamp/1000-start)<.0001){
+        const q=first.qstamp+k*step
+        while(j+1<points.length&&points[j+1].qstamp<q-1e-6)j++
+        const a=points[j],b=points[j+1]
+        if(b&&b.qstamp>a.qstamp)t=(a.tstamp+(b.tstamp-a.tstamp)*(q-a.qstamp)/(b.qstamp-a.qstamp))/1000
+        else if(k)t=stop
+      }
+      times.push(t)
+      if(k<count&&t<stop-.0001)pulses.push({t,strong:k===0})
+    }
+    return {count,interval:times[1]-start}
+  })
+}
+function clickBeat(at,strong){
+  const level=+$('clickLevel').value/100
+  if(!level||at<audio.currentTime-.035)return
+  at=Math.max(at,audio.currentTime)
+  const o=audio.createOscillator(),g=audio.createGain()
+  o.frequency.value=strong?1320:880
+  g.gain.setValueAtTime(0,at)
+  g.gain.linearRampToValueAtTime(level*(strong ? .24 : .16),at+.002)
+  g.gain.exponentialRampToValueAtTime(.0001,at+.045)
+  o.connect(g).connect(audio.destination)
+  voices.add(o);voicesGain.set(o,g.gain)
+  o.onended=()=>{voices.delete(o);g.disconnect()}
+  o.start(at);o.stop(at+.05)
+}
+function configure(tk,score,reset,doc){
   const marks=tk.renderToTimemap({includeMeasures:true,includeRests:true})
   const map=typeof marks==='string'?JSON.parse(marks):marks
   end=Math.max(map.at(-1).tstamp/1000,...events.map(n=>n.t+n.d))
@@ -494,6 +560,7 @@ function configure(tk,score,reset){
   bars=map.filter(m=>m.measureOn).map(m=>m.tstamp/1000)
   if(!bars.length)bars=measures.map(m=>events.find(n=>m.contains(n.el))?.t).filter(Number.isFinite)
   if(!bars.length||bars[0]>0)bars.unshift(0)
+  buildRhythm(map,measures,doc)
   if(reset||$('last').length!==bars.length){
     offset=0
     for(const key of ['first','last']){
@@ -522,7 +589,7 @@ function elapsed(){
   return $('repeat').checked&&t>=b?a+(t-b)%(b-a):Math.min(t,end)
 }
 function halt(){
-  generation++;clearTimeout(frame)
+  generation++;clearTimeout(frame);$('count').textContent=''
   for(const o of voices){
     const gain=voicesGain.get(o),now=audio.currentTime
     if(gain&&gain.cancelAndHoldAtTime){
@@ -559,7 +626,7 @@ function seek(t,preview=null){
 function pause(){
   offset=elapsed();halt();display(offset);$('play').textContent='▶ Weiter'
 }
-async function play(from=offset){
+async function play(from=offset,withLead=false){
   halt()
   const id=generation
   const [a,b]=range()
@@ -569,15 +636,34 @@ async function play(from=offset){
   try{await prepare(events,id)}catch(e){if(id===generation){stop();fail(e)}return}
   if(id!==generation)return
   loading=false;playing=true;speed=+$('speed').value/100
-  base=audio.currentTime+.04
+  const meter=meters[indexAt(offset)]
+  const interval=meter.interval/speed
+  const total=withLead&&interval>0?+$('lead').value*meter.count:0
+  const begin=audio.currentTime+.04
+  base=begin+total*interval
+  let leadIndex=0,beat=0
+  if(total)highlight([])
   $('play').textContent='Ⅱ Pause'
   let origin=offset,clock=base,i=0
   function tick(){
     if(id!==generation)return
     const now=audio.currentTime,t=elapsed()
     if(!$('repeat').checked&&t>=b)return stop()
+    while(leadIndex<total&&begin+leadIndex*interval<=now+.15){
+      clickBeat(begin+leadIndex*interval,leadIndex%meter.count===0)
+      leadIndex++
+    }
+    const counting=total>0&&now<base
+    const label=counting?'Einzählen · '+(1+Math.floor(Math.max(0,now-begin)/interval)%meter.count):''
+    if($('count').textContent!==label)$('count').textContent=label
     // Schedule over the loop boundary on the audio clock.
     while(true){
+      while(beat<pulses.length&&pulses[beat].t<b){
+        const pulse=pulses[beat],at=clock+(pulse.t-origin)/speed
+        if(at>now+.15)break
+        if(pulse.t>=origin-.0001&&$('metro').checked)clickBeat(at,pulse.strong)
+        beat++
+      }
       while(i<events.length&&events[i].t<b){
         const n=events[i],start=Math.max(n.t,origin),finish=Math.min(n.t+n.d,b)
         const when=clock+(start-origin)/speed
@@ -588,16 +674,16 @@ async function play(from=offset){
       }
       const boundary=clock+(b-origin)/speed
       if(!$('repeat').checked||boundary>now+.15||b<=a)break
-      clock=boundary;origin=a;i=0
+      clock=boundary;origin=a;i=0;beat=0
       const length=(b-a)/speed
       if(clock<now-length)clock+=Math.floor((now-clock)/length)*length
     }
-    display(t);highlight(events.filter(n=>n.t<=t&&t<n.t+n.d))
+    display(t);if(!counting)highlight(events.filter(n=>n.t<=t&&t<n.t+n.d))
     frame=setTimeout(tick,25)
   }
   tick()
 }
-$('play').onclick=()=>playing?pause():loading?stop():play()
+$('play').onclick=()=>playing?pause():loading?stop():play(offset,true)
 $('stop').onclick=stop
 $('home').onclick=()=>seek(0)
 $('prev').onclick=()=>seek(bars[Math.max(0,indexAt(elapsed())-1)])
@@ -683,7 +769,7 @@ async function openSong(song,listen=false){
     if(listen)await sound()
     await show(arrangement(song),song[0])
     say(song[1]+' · '+song[2]+' · '+events.length+' Noten')
-    if(listen)await play()
+    if(listen)await play(offset,true)
   }catch(e){fail(e)}
 }
 let grid
