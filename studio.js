@@ -1,7 +1,7 @@
 const $=id=>document.getElementById(id)
 const say=t=>$('msg').textContent=t
 const cv=$('canvas'), ctx=cv.getContext('2d'), box=$('box')
-let pdf, crop, start, worker, side, timeout, xml, toolkit, events=[], audio, frame, group, url
+let pdf, crop, start, worker, side, timeout, xml, toolkit, events=[], audio, frame, url
 if (!crossOriginIsolated && 'serviceWorker' in navigator && location.protocol==='https:') {
   navigator.serviceWorker.register('./isolation.js').then(()=>navigator.serviceWorker.ready).then(()=>{
     if(!sessionStorage.getItem('isolation-retry')&&!xml&&$('sheet').hidden){
@@ -120,7 +120,7 @@ cv.onpointerup=e=>{
 cv.onpointercancel=reset
 $('cancel').onclick=()=>{finish();say('Erkennung abgebrochen.');$('status').textContent='Abgebrochen'}
 async function scan(){
-  stop();lock(true);$('music').hidden=true
+  stop();bank.clear();lock(true);$('music').hidden=true
   const [x,y,w,h]=(crop||[0,0,1,1]).map((f,i)=>Math.round(f*(i%2?cv.height:cv.width)))
   const out=document.createElement('canvas'),g=out.getContext('2d')
   const [dw,dh]=fit(w,h,compact.checked?1536:2600)
@@ -246,8 +246,8 @@ for(const input of panel.querySelectorAll('input')){
   try{input.checked=localStorage.getItem('np-'+input.id)==='1'}catch{}
   input.onchange=()=>{
     try{localStorage.setItem('np-'+input.id,input.checked?'1':'0')}catch{}
-    const resume=playing?Math.max(0,elapsed()):null
-    try{render(false);if(resume!==null)play(resume).catch(fail)}catch(e){fail(e)}
+    const resume=playing||loading,at=elapsed()
+    try{render(false);if(resume)play(at);else if(at)seek(at)}catch(e){fail(e)}
   }
 }
 function guideFor(notes){
@@ -290,29 +290,100 @@ function render(scroll=true){
     const info=spellings.get(el.id)
     if(info?.p===note.p)Object.assign(note,info)
     events.push(note)
-    el.onclick=async()=>{stop();await sound();tone(note.p,audio.currentTime,.65);highlight([note]);frame=setTimeout(()=>{highlight([]);guideFor([note])},680)}
-  })
+    el.onclick=()=>seek(note.t,note)
+ })
   events.sort((a,b)=>a.t-b.t)
   if(!events.length)throw Error('Keine spielbaren Noten in dieser Stimme.')
   $('music').hidden=false;lock(false)
   say('Bereit · '+events.length+' Noten. Bitte mit der Vorlage vergleichen.')
-  $('position').textContent=events.length+' Noten'
+  configure(tk,score,scroll)
   if(scroll)$('music').scrollIntoView({block:'start'})
 }
 $('part').onchange=()=>{try{render()}catch(e){fail(e)}}
+const controls=document.querySelector('.controls')
+document.querySelector('header small').textContent='CELLO  /  0.2'
+const toolbar=document.createElement('div')
+toolbar.className='row'
+toolbar.style.cssText='width:100%;gap:8px'
+toolbar.innerHTML=`
+<button class="alt" id="home" aria-label="Zum Anfang">|◀</button>
+<button class="alt" id="prev" aria-label="Voriger Takt">−1 Takt</button>
+<button class="alt" id="next" aria-label="Nächster Takt">+1 Takt</button>
+<select id="instrument" aria-label="Klang"><option value="cello">Cello</option><option value="tone">Übungston</option></select>
+<label><input type="checkbox" id="repeat"> ↻ Schleife</label>
+<label>Von <select aria-label="Erster Takt" id="first"></select></label>
+<label>bis <select aria-label="Letzter Takt" id="last"></select></label>`
+controls.append(toolbar)
+const audioHint=document.createElement('div')
+audioHint.setAttribute('role','status')
+controls.append(audioHint)
+controls.nextElementSibling.textContent='Tippe eine Note an, um sie zu hören und dort zu starten. Während der Wiedergabe springst du direkt zur Note. Prüfe erkannte Noten am Original.'
+document.querySelector('footer').insertAdjacentHTML('beforeend','<span>Cello · <a href="https://github.com/nbrosowsky/tonejs-instruments">Tonejs-Instruments, N. P. Brosowsky</a> · <a href="https://creativecommons.org/licenses/by/3.0/">CC BY 3.0</a> · Tonhöhe und Länge angepasst</span>')
+const style=document.createElement('style')
+style.textContent=`
+.controls button,.controls select{padding:9px 12px;min-height:44px}
+.controls label{white-space:nowrap}
+#repeat{width:20px;height:20px}
+#position{font-variant-numeric:tabular-nums;font-weight:600}
+#score .practice .staff>path{stroke:#328678}
+@media(max-height:600px){.controls{position:static}}
+@media(max-width:600px){.controls{gap:6px}.controls button,.controls select{padding:7px}.controls label{font-size:14px}}
+`
+document.head.append(style)
+let bars=[],end=0,active=[],playing=false,offset=0,base=0,speed=1,generation=0,loading=false
+const bank=new Map(),voices=new Set()
+const roots=[36,40,43,47,50,53,57,60,64,67,71,72]
+function rootFor(p){return roots.reduce((a,b)=>Math.abs(a-p)<=Math.abs(b-p)?a:b)}
 async function sound(){
   audio??=new AudioContext()
   await audio.resume()
-  group=audio.createGain();group.gain.value=.18;group.connect(audio.destination)
+}
+async function prepare(notes,id){
+  await sound()
+  if(id!==generation||$('instrument').value==='tone')return
+  const required=new Set(notes.map(n=>rootFor(n.p)))
+  for(const key of bank.keys())if(!required.has(key)&&notes===events)bank.delete(key)
+  try{
+    for(const key of required){
+      if(id!==generation)return
+      if(bank.has(key))continue
+      audioHint.textContent='Celloklang wird geladen …'
+      const file='C Cs D Ds E F Fs G Gs A As B'.split(' ')[key%12]+(Math.floor(key/12)-1)
+      const res=await fetch('https://nbrosowsky.github.io/tonejs-instruments/samples/cello/'+file+'.mp3',{signal:AbortSignal.timeout(12000)})
+      if(!res.ok)throw Error(file+' HTTP '+res.status)
+      const buffer=await audio.decodeAudioData(await res.arrayBuffer())
+      if(id===generation)bank.set(key,buffer)
+    }
+    if(id===generation)audioHint.textContent='Cello · '+required.size+' Klangproben bereit'
+  }catch(error){
+    if(id!==generation)return
+    $('instrument').value='tone'
+    audioHint.textContent='Celloklang nicht erreichbar. Der Übungston ist aktiv. '+error.message
+  }
 }
 function tone(p,t,d){
-  const o=audio.createOscillator(),g=audio.createGain()
-  o.type='triangle';o.frequency.value=440*2**((p-69)/12)
-  g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(.8,t+Math.min(.018,d/4))
-  g.gain.linearRampToValueAtTime(.56,t+d*.8);g.gain.linearRampToValueAtTime(0,t+d)
-  o.connect(g).connect(group);o.start(t);o.stop(t+d+.01)
+  if(d<.003)return
+  const root=rootFor(p),sample=$('instrument').value==='cello'&&bank.get(root)
+  const o=sample?audio.createBufferSource():audio.createOscillator(),g=audio.createGain()
+  if(sample){
+    o.buffer=sample
+    const ratio=2**((p-root)/12)
+    o.playbackRate.value=ratio
+    if(d*ratio>sample.duration*.88){
+      o.loop=true;o.loopStart=sample.duration*.28;o.loopEnd=sample.duration*.68
+    }
+  }else{
+    o.type='triangle';o.frequency.value=440*2**((p-69)/12)
+  }
+  const vol=sample ? .64 : .14
+  g.gain.setValueAtTime(0,t)
+  g.gain.linearRampToValueAtTime(vol,t+Math.min(.015,d/4))
+  g.gain.setValueAtTime(vol,t+d-Math.min(.065,d/3))
+  g.gain.linearRampToValueAtTime(0,t+d)
+  o.connect(g).connect(audio.destination)
+  voices.add(o);o.onended=()=>{voices.delete(o);g.disconnect()}
+  o.start(t);o.stop(t+d)
 }
-let active=[],playing=false,offset=0,base=0,speed=1
 function highlight(notes){
   if(notes.length===active.length&&notes.every((n,i)=>n===active[i]))return
   guideFor(notes)
@@ -320,37 +391,133 @@ function highlight(notes){
   notes.forEach(n=>n.el.classList.add('active'))
   if(notes.length&&notes[0]!==active[0]){
     const r=notes[0].el.getBoundingClientRect()
-    if(r.top<0||r.bottom>innerHeight-115)notes[0].el.scrollIntoView({block:'center'})
+    if(r.top<0||r.bottom>innerHeight-controls.offsetHeight)notes[0].el.scrollIntoView({block:'center'})
   }
   active=notes
 }
-function stop(){
-  playing=false;clearTimeout(frame);group?.disconnect();highlight([])
-  $('play').textContent='▶ Vorspielen';offset=0
-}
-function elapsed(){return offset+(audio.currentTime-base)*speed}
-async function play(from=0){
-  stop();await sound()
-  offset=from;speed=+$('speed').value/100;base=audio.currentTime+.05;playing=true
-  $('play').textContent='↻ Von vorn'
-  let i=0
-  const end=Math.max(...events.map(n=>n.t+n.d))
-  function tick(){
-    const t=elapsed()
-    if(t>end)return stop()
-    while(i<events.length&&events[i].t<t+.18){
-      const n=events[i++],when=Math.max(n.t,from)
-      if(n.t+n.d>when)tone(n.p,Math.max(audio.currentTime,base+(when-from)/speed),(n.t+n.d-when)/speed)
+function configure(tk,score,reset){
+  const marks=tk.renderToTimemap({includeMeasures:true,includeRests:true})
+  const map=typeof marks==='string'?JSON.parse(marks):marks
+  end=Math.max(map.at(-1).tstamp/1000,...events.map(n=>n.t+n.d))
+  const measures=[...score.querySelectorAll('g.measure')]
+  bars=map.filter(m=>m.measureOn).map(m=>m.tstamp/1000)
+  if(!bars.length)bars=measures.map(m=>events.find(n=>m.contains(n.el))?.t).filter(Number.isFinite)
+  if(!bars.length||bars[0]>0)bars.unshift(0)
+  if(reset||$('last').length!==bars.length){
+    offset=0
+    for(const key of ['first','last']){
+      $(key).replaceChildren()
+      bars.forEach((_,i)=>$(key).add(new Option(String(i+1),i)))
     }
-    highlight(events.filter(n=>n.t<=t&&t<n.t+n.d))
+    $('last').value=bars.length-1
+    $('repeat').checked=false
+    audioHint.textContent=''
+  }
+  measures.forEach((m,i)=>m.classList.toggle('practice',$('repeat').checked&&i>=+$('first').value&&i<=+$('last').value))
+  display(0)
+}
+function range(){
+  return $('repeat').checked?[bars[+$('first').value],bars[+$('last').value+1]??end]:[0,end]
+}
+function indexAt(t){return Math.max(0,bars.findLastIndex(v=>v<=t+.0001))}
+function display(t){
+  const text='Takt '+(indexAt(t)+1)+' / '+bars.length
+  if($('position').textContent!==text)$('position').textContent=text
+}
+function elapsed(){
+  if(!playing)return offset
+  const t=offset+Math.max(0,audio.currentTime-base)*speed
+  const [a,b]=range()
+  return $('repeat').checked&&t>=b?a+(t-b)%(b-a):Math.min(t,end)
+}
+function halt(){
+  generation++;clearTimeout(frame)
+  for(const o of voices){o.stop();o.disconnect()}
+  voices.clear();playing=loading=false
+  if(audioHint.textContent.includes('geladen'))audioHint.textContent=''
+}
+function stop(){
+  halt();offset=0;highlight([]);guideFor([])
+  $('play').textContent='▶ Vorspielen'
+  if(bars.length){offset=range()[0];display(offset)}
+}
+function seek(t,preview=null){
+  const resume=playing||loading
+  halt()
+  const [a,b]=range()
+  if(t<a||t>=b){
+    $('repeat').checked=false
+    document.querySelectorAll('#score .practice').forEach(m=>m.classList.remove('practice'))
+  }
+  offset=Math.max(0,Math.min(end,t))
+  display(offset)
+  if(resume)return play(offset)
+  $('play').textContent=offset?'▶ Weiter':'▶ Vorspielen'
+  highlight(preview?[preview]:events.filter(n=>n.t<=offset&&offset<n.t+n.d))
+  if(preview){
+    const id=generation
+    prepare([preview],id).then(()=>{if(id===generation)tone(preview.p,audio.currentTime,.78)}).catch(fail)
+  }
+}
+function pause(){
+  offset=elapsed();halt();display(offset);$('play').textContent='▶ Weiter'
+}
+async function play(from=offset){
+  halt()
+  const id=generation
+  const [a,b]=range()
+  if(!(b>a)){stop();audioHint.textContent='Bitte einen längeren Abschnitt wählen.';return}
+  offset=from>=a&&from<b?from:a
+  loading=true;$('play').textContent='Abbrechen'
+  try{await prepare(events,id)}catch(e){if(id===generation){stop();fail(e)}return}
+  if(id!==generation)return
+  loading=false;playing=true;speed=+$('speed').value/100
+  base=audio.currentTime+.04
+  $('play').textContent='Ⅱ Pause'
+  let origin=offset,clock=base,i=0
+  function tick(){
+    if(id!==generation)return
+    const now=audio.currentTime,t=elapsed()
+    if(!$('repeat').checked&&t>=b)return stop()
+    // Schedule over the loop boundary on the audio clock.
+    while(true){
+      while(i<events.length&&events[i].t<b){
+        const n=events[i],start=Math.max(n.t,origin),finish=Math.min(n.t+n.d,b)
+        const when=clock+(start-origin)/speed
+        if(when>now+.15)break
+        i++
+        const at=Math.max(now,when)
+        tone(n.p,at,clock+(finish-origin)/speed-at)
+      }
+      const boundary=clock+(b-origin)/speed
+      if(!$('repeat').checked||boundary>now+.15||b<=a)break
+      clock=boundary;origin=a;i=0
+      const length=(b-a)/speed
+      if(clock<now-length)clock+=Math.floor((now-clock)/length)*length
+    }
+    display(t);highlight(events.filter(n=>n.t<=t&&t<n.t+n.d))
     frame=setTimeout(tick,25)
   }
   tick()
 }
-$('play').onclick=()=>play().catch(fail)
+$('play').onclick=()=>playing?pause():loading?stop():play()
 $('stop').onclick=stop
+$('home').onclick=()=>seek(0)
+$('prev').onclick=()=>seek(bars[Math.max(0,indexAt(elapsed())-1)])
+$('next').onclick=()=>seek(bars[Math.min(bars.length-1,indexAt(elapsed())+1)])
 $('speed').oninput=()=>{$('rate').textContent=$('speed').value+' %'}
-$('speed').onchange=()=>{if(playing)play(Math.max(0,elapsed())).catch(fail)}
+$('speed').onchange=()=>{if(playing)play(elapsed())}
+$('instrument').onchange=()=>{
+  audioHint.textContent=''
+  if(playing||loading)play(elapsed())
+  else halt()
+}
+for(const key of ['repeat','first','last'])$(key).onchange=()=>{
+  if(key!=='repeat')$('repeat').checked=true
+  if(+$('first').value>+$('last').value)$(key==='first'?'last':'first').value=$(key).value
+  document.querySelectorAll('#score g.measure').forEach((m,i)=>m.classList.toggle('practice',$('repeat').checked&&i>=+$('first').value&&i<=+$('last').value))
+  seek($('repeat').checked?range()[0]:elapsed())
+}
 // Eigene einstimmige Übungsfassungen. Stufen ab G2, Dauern in Achteln.
 const songs=[
  ['Alle meine Entchen','Volksweise','Melodie',4,4,1,92,
