@@ -301,7 +301,7 @@ function render(scroll=true){
 }
 $('part').onchange=()=>{try{render()}catch(e){fail(e)}}
 const controls=document.querySelector('.controls')
-document.querySelector('header small').textContent='CELLO  /  0.2.4'
+document.querySelector('header small').textContent='CELLO  /  0.2.5'
 const toolbar=document.createElement('div')
 toolbar.className='row'
 toolbar.style.cssText='width:100%;gap:8px'
@@ -447,10 +447,28 @@ function tone(p,t,d){
   }
   const vol=sample ? section[root][2] : .14
   g.gain.setValueAtTime(0,t)
-  g.gain.linearRampToValueAtTime(vol,t+Math.min(ensemble||mode==='synth' ? .032 : .015,d/4))
-  g.gain.setValueAtTime(vol,t+d-Math.min(.065,d/3))
-  g.gain.linearRampToValueAtTime(0,t+d)
-  o.connect(g)
+  if(sample){
+    // Ease into the bow stroke, preserving articulation at faster tempos.
+    const attack=Math.min(.096,d*.24),release=Math.min(.055,d*.18)
+    for(const x of [.25,.5,.75,1]){
+      g.gain.linearRampToValueAtTime(vol*x*x*(3-2*x),t+attack*x)
+    }
+    g.gain.setValueAtTime(vol,t+d-release)
+    g.gain.linearRampToValueAtTime(vol*.5,t+d-release*.55)
+    g.gain.linearRampToValueAtTime(0,t+d)
+    // Let upper harmonics emerge gradually without changing the pitch.
+    const bow=audio.createBiquadFilter()
+    bow.type='highshelf'
+    bow.frequency.value=1800
+    bow.gain.setValueAtTime(-7,t)
+    bow.gain.linearRampToValueAtTime(-1.5,t+attack)
+    o.connect(bow).connect(g)
+  }else{
+    g.gain.linearRampToValueAtTime(vol,t+Math.min(mode==='synth' ? .032 : .015,d/4))
+    g.gain.setValueAtTime(vol,t+d-Math.min(.065,d/3))
+    g.gain.linearRampToValueAtTime(0,t+d)
+    o.connect(g)
+  }
   g.connect(audio.destination)
   voicesGain.set(o,g.gain);voices.add(o);o.onended=()=>{voices.delete(o);g.disconnect()}
   if(sample)o.start(t,skip)
