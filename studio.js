@@ -301,7 +301,7 @@ function render(scroll=true){
 }
 $('part').onchange=()=>{try{render()}catch(e){fail(e)}}
 const controls=document.querySelector('.controls')
-document.querySelector('header small').textContent='CELLO  /  0.2.3'
+document.querySelector('header small').textContent='CELLO  /  0.2.4'
 const toolbar=document.createElement('div')
 toolbar.className='row'
 toolbar.style.cssText='width:100%;gap:8px'
@@ -309,7 +309,7 @@ toolbar.innerHTML=`
 <button class="alt" id="home" aria-label="Zum Anfang">|◀</button>
 <button class="alt" id="prev" aria-label="Voriger Takt">−1 Takt</button>
 <button class="alt" id="next" aria-label="Nächster Takt">+1 Takt</button>
-<select id="instrument" aria-label="Klang"><option value="section">Cello · Ensemble</option><option value="cello">Cello · bisher</option><option value="synth">Cello · Synthese</option><option value="tone">Übungston</option></select>
+<select id="instrument" aria-label="Klang"><option value="section">Cello · Ensemble</option><option value="synth">Cello · Synthese</option><option value="tone">Übungston</option></select>
 <label><input type="checkbox" id="repeat"> ↻ Schleife</label>
 <label>Von <select aria-label="Erster Takt" id="first"></select></label>
 <label>bis <select aria-label="Letzter Takt" id="last"></select></label>`
@@ -318,7 +318,7 @@ const audioHint=document.createElement('div')
 audioHint.setAttribute('role','status')
 controls.append(audioHint)
 controls.nextElementSibling.textContent='Tippe eine Note an, um sie zu hören und dort zu starten. Während der Wiedergabe springst du direkt zur Note. Prüfe erkannte Noten am Original.'
-document.querySelector('footer').insertAdjacentHTML('beforeend','<span>Cello-Ensemble und Synthese · <a href="https://github.com/sgossner/VSCO-2-CE">VSCO 2 CE (CC0)</a></span><span>Cello · <a href="https://github.com/nbrosowsky/tonejs-instruments">Tonejs-Instruments, N. P. Brosowsky</a> · <a href="https://creativecommons.org/licenses/by/3.0/">CC BY 3.0</a> · Tonhöhe, Klang und Länge angepasst</span>')
+document.querySelector('footer').insertAdjacentHTML('beforeend','<span>Cello-Ensemble und Synthese · <a href="https://github.com/sgossner/VSCO-2-CE">VSCO 2 CE (CC0)</a></span>')
 const style=document.createElement('style')
 style.textContent=`
 .controls button,.controls select{padding:9px 12px;min-height:44px}
@@ -332,13 +332,6 @@ style.textContent=`
 document.head.append(style)
 let bars=[],end=0,active=[],playing=false,offset=0,base=0,speed=1,generation=0,loading=false
 const bank=new Map(),voices=new Set(),voicesGain=new WeakMap()
-// Avoid unstable E2 and overtone-heavy C4. Keep transposition small.
-const roots=[36,38,41,43,45,47,48,50,53,55,57,59,61,62,64,67,69,71,72]
-// Skip noisy bow attacks before applying the short volume ramp.
-// Offsets in source seconds, shared by notes using the same sample.
-const attackSkip={55:.135,59:.175,61:.085,64:.095}
-const correction={41:2.5,50:1,59:2,62:-3,72:-2}
-function rateFor(p,root){return 2**((100*(p-root)+(correction[root]||0))/1200)}
 // VSCO 2 CE, soft sustained cellos. File octaves are one below scientific pitch.
 // MIDI: [file, median tuning adjustment in cents, gain, source offset].
 const section={
@@ -399,36 +392,33 @@ function smoothLoop(buffer,root){
   }
   return {buffer,start:start/sr,end:end/sr}
 }
-function rootFor(p,ensemble=false){return (ensemble?positions:roots).reduce((a,b)=>Math.abs(a-p)<=Math.abs(b-p)?a:b)}
+function rootFor(p){return positions.reduce((a,b)=>Math.abs(a-p)<=Math.abs(b-p)?a:b)}
 async function sound(){
   audio??=new AudioContext()
   await audio.resume()
 }
 async function prepare(notes,id){
   await sound()
-  const mode=$('instrument').value,ensemble=mode==='section'
+  const mode=$('instrument').value
   if(id!==generation||mode==='tone')return
   if(mode==='synth'){audioHint.textContent='Cello · Synthese';return}
-  if(bank.mode!==mode){bank.clear();bank.mode=mode}
-  const required=new Set(notes.map(n=>rootFor(n.p,ensemble)))
+  const required=new Set(notes.map(n=>rootFor(n.p)))
   for(const key of bank.keys())if(!required.has(key)&&notes===events)bank.delete(key)
   try{
     for(const key of required){
       if(id!==generation)return
       if(bank.has(key))continue
       audioHint.textContent='Celloklang wird geladen …'
-      const file='C Cs D Ds E F Fs G Gs A As B'.split(' ')[key%12]+(Math.floor(key/12)-1)
-      const url=ensemble?sectionURL+section[key][0]+'_v1_1.wav':'https://nbrosowsky.github.io/tonejs-instruments/samples/cello/'+file+'.mp3'
+      const file=section[key][0]+'_v1_1.wav'
+      const url=sectionURL+file
       const res=await fetch(url,{signal:AbortSignal.timeout(12000)})
       if(!res.ok)throw Error(file+' HTTP '+res.status)
       const buffer=await audio.decodeAudioData(await res.arrayBuffer())
       if(id!==generation)return
       // Retain only the sustained opening to limit iPad memory usage.
-      if(ensemble){
-        const clip=audio.createBuffer(1,Math.min(buffer.length,3*buffer.sampleRate),buffer.sampleRate)
-        clip.copyToChannel(buffer.getChannelData(0).subarray(0,clip.length),0)
-        bank.set(key,smoothLoop(clip,key))
-      }else bank.set(key,smoothLoop(buffer,key))
+      const clip=audio.createBuffer(1,Math.min(buffer.length,3*buffer.sampleRate),buffer.sampleRate)
+      clip.copyToChannel(buffer.getChannelData(0).subarray(0,clip.length),0)
+      bank.set(key,smoothLoop(clip,key))
     }
     if(id===generation)audioHint.textContent='Cello · '+required.size+' Klangproben bereit'
   }catch(error){
@@ -440,12 +430,12 @@ async function prepare(notes,id){
 function tone(p,t,d){
   if(d<.003)return
   const mode=$('instrument').value,ensemble=mode==='section'
-  const root=rootFor(p,ensemble),sample=(ensemble||mode==='cello')&&bank.get(root)
-  const skip=ensemble?section[root][3]:(attackSkip[root]||0)
+  const root=rootFor(p),sample=ensemble&&bank.get(root)
+  const skip=section[root][3]
   const o=sample?audio.createBufferSource():audio.createOscillator(),g=audio.createGain()
   if(sample){
     o.buffer=sample.buffer
-    const ratio=ensemble?2**(((p-root)*100+section[root][1])/1200):rateFor(p,root)
+    const ratio=2**(((p-root)*100+section[root][1])/1200)
     o.playbackRate.value=ratio
     if(skip+d*ratio>sample.end){
       o.loop=true;o.loopStart=sample.start;o.loopEnd=sample.end
@@ -455,17 +445,12 @@ function tone(p,t,d){
     else o.type='triangle'
     o.frequency.value=440*2**((p-69)/12)
   }
-  const vol=ensemble?section[root][2]:sample ? .64 : .14
+  const vol=sample ? section[root][2] : .14
   g.gain.setValueAtTime(0,t)
   g.gain.linearRampToValueAtTime(vol,t+Math.min(ensemble||mode==='synth' ? .032 : .015,d/4))
   g.gain.setValueAtTime(vol,t+d-Math.min(.065,d/3))
   g.gain.linearRampToValueAtTime(0,t+d)
-  if(sample&&!ensemble){
-    const shelf=audio.createBiquadFilter()
-    shelf.type='highshelf';shelf.frequency.value=2200
-    shelf.gain.value=-Math.min(7,Math.max(1,(p-43)*.35))
-    o.connect(shelf).connect(g)
-  }else o.connect(g)
+  o.connect(g)
   g.connect(audio.destination)
   voicesGain.set(o,g.gain);voices.add(o);o.onended=()=>{voices.delete(o);g.disconnect()}
   if(sample)o.start(t,skip)
