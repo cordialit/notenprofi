@@ -301,7 +301,7 @@ function render(scroll=true){
 }
 $('part').onchange=()=>{try{render()}catch(e){fail(e)}}
 const controls=document.querySelector('.controls')
-document.querySelector('header small').textContent='CELLO  /  0.3.0'
+document.querySelector('header small').textContent='CELLO  /  0.3.1'
 const toolbar=document.createElement('div')
 toolbar.className='row'
 toolbar.style.cssText='width:100%;gap:8px'
@@ -317,6 +317,7 @@ controls.append(toolbar)
 const rhythm=document.createElement('div')
 rhythm.className='row'
 rhythm.innerHTML=`
+<label><input type="checkbox" id="bounce" checked> Notenball</label>
 <label><input type="checkbox" id="metro"> Metronom</label>
 <label>Einzählen <select id="lead"><option value="0">Aus</option><option value="1">1 Takt</option><option value="2">2 Takte</option></select></label>
 <label>Klick <input type="range" id="clickLevel" min="0" max="100" value="45" aria-label="Klicklautstärke"></label>
@@ -333,7 +334,11 @@ style.textContent=`
 .controls label{white-space:nowrap}
 #count{font-weight:700;color:#15564b}
 #clickLevel{width:105px}
-#metro,#repeat{width:20px;height:20px}
+#score{position:relative}
+#noteBall{position:absolute;top:0;left:0;width:14px;height:14px;border-radius:50%;pointer-events:none;
+background:radial-gradient(circle at 32% 26%,#ffe8ab,#ff9219 38%,#e54a09 85%);
+box-shadow:0 0 0 1.5px white,0 2px 4px #73340055;will-change:transform}
+#bounce,#metro,#repeat{width:20px;height:20px}
 #position{font-variant-numeric:tabular-nums;font-weight:600}
 #score .practice .staff>path{stroke:#328678}
 @media(max-height:600px){.controls{position:static}}
@@ -485,6 +490,77 @@ function tone(p,t,d){
   else o.start(t)
   o.stop(t+d)
 }
+const ball=document.createElement('div')
+ball.id='noteBall'
+ball.setAttribute('aria-hidden','true')
+ball.hidden=true
+let ballFrame=0,runBall=null
+function hideBall(){
+  cancelAnimationFrame(ballFrame)
+  ball.hidden=true
+}
+$('bounce').onchange=()=>{
+  hideBall()
+  if($('bounce').checked&&playing)runBall?.()
+}
+function startBall(a,b,begin,interval,total){
+  const score=$('score')
+  score.append(ball)
+  // Group chords into one landing and keep one target per onset.
+  const path=[]
+  for(const n of events){
+    if(n.t<a||n.t>=b)continue
+    const prev=path.at(-1)
+    if(prev&&prev.t===n.t){
+      prev.until=Math.max(prev.until,n.t+n.d)
+      continue
+    }
+    path.push({t:n.t,until:n.t+n.d,head:n.el.querySelector('.notehead')||n.el,
+      line:n.el.closest('.system')})
+  }
+  if(!path.length){runBall=null;return}
+  function draw(){
+    if(!playing||!$('bounce').checked)return
+    const now=audio.currentTime,t=elapsed()
+    let lo=0,hi=path.length
+    while(lo<hi){
+      const mid=(lo+hi)>>1
+      if(path[mid].t<=t)lo=mid+1
+      else hi=mid
+    }
+    const here=path[Math.max(0,lo-1)]
+    let next=path[lo]||($('repeat').checked?path[0]:null)
+    let u=0,lift=0
+    if(total&&now<base){
+      const phase=Math.max(0,now-begin)/interval%1
+      lift=22*4*phase*(1-phase)
+    }else if(lo&&next){
+      const target=lo===path.length?b+next.t-a:next.t
+      // Hold during a written rest and cue the next entry just before it sounds.
+      const launch=target-here.until>.045?Math.max(here.t,target-.22*speed):here.t
+      u=Math.max(0,Math.min(1,(t-launch)/(target-launch)))
+      lift=Math.min(32,13+20*(target-launch)/speed)*4*u*(1-u)
+    }
+    const box=score.getBoundingClientRect()
+    const pos=n=>{
+      const r=n.head.getBoundingClientRect()
+      return [r.left+r.width/2-box.left+score.scrollLeft,r.top-box.top+score.scrollTop-11]
+    }
+    let [x,y]=pos(here)
+    if(u>0){
+      const [nx,ny]=pos(next)
+      if(here.line!==next.line||nx<x-3){
+        // Cross a line break at the apex instead of sweeping across the page.
+        if(u>=.5){x=nx;y=ny}
+      }else{x+=(nx-x)*u;y+=(ny-y)*u}
+    }
+    ball.style.transform='translate3d('+Math.max(1,x-7)+'px,'+Math.max(2,y-lift-7)+'px,0)'
+    ball.hidden=false
+    ballFrame=requestAnimationFrame(draw)
+  }
+  runBall=draw
+  draw()
+}
 function highlight(notes){
   if(notes.length===active.length&&notes.every((n,i)=>n===active[i]))return
   guideFor(notes)
@@ -589,6 +665,7 @@ function elapsed(){
   return $('repeat').checked&&t>=b?a+(t-b)%(b-a):Math.min(t,end)
 }
 function halt(){
+  hideBall();runBall=null
   generation++;clearTimeout(frame);$('count').textContent=''
   for(const o of voices){
     const gain=voicesGain.get(o),now=audio.currentTime
@@ -643,6 +720,7 @@ async function play(from=offset,withLead=false){
   base=begin+total*interval
   let leadIndex=0,beat=0
   if(total)highlight([])
+  startBall(a,b,begin,interval,total)
   $('play').textContent='Ⅱ Pause'
   let origin=offset,clock=base,i=0
   function tick(){
