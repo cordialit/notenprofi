@@ -301,7 +301,7 @@ function render(scroll=true){
 }
 $('part').onchange=()=>{try{render()}catch(e){fail(e)}}
 const controls=document.querySelector('.controls')
-document.querySelector('header small').textContent='CELLO  /  0.2.1'
+document.querySelector('header small').textContent='CELLO  /  0.2.2'
 const toolbar=document.createElement('div')
 toolbar.className='row'
 toolbar.style.cssText='width:100%;gap:8px'
@@ -334,6 +334,9 @@ let bars=[],end=0,active=[],playing=false,offset=0,base=0,speed=1,generation=0,l
 const bank=new Map(),voices=new Set(),voicesGain=new WeakMap()
 // Avoid unstable E2 and overtone-heavy C4. Keep transposition small.
 const roots=[36,38,41,43,45,47,48,50,53,55,57,59,61,62,64,67,69,71,72]
+// Skip noisy bow attacks before applying the short volume ramp.
+// Offsets in source seconds, shared by notes using the same sample.
+const attackSkip={55:.135,59:.175,61:.085,64:.095}
 const correction={41:2.5,50:1,59:2,62:-3,72:-2}
 function rateFor(p,root){return 2**((100*(p-root)+(correction[root]||0))/1200)}
 function smoothLoop(buffer,root){
@@ -397,7 +400,7 @@ function tone(p,t,d){
     o.buffer=sample.buffer
     const ratio=rateFor(p,root)
     o.playbackRate.value=ratio
-    if(d*ratio>sample.end){
+    if((attackSkip[root]||0)+d*ratio>sample.end){
       o.loop=true;o.loopStart=sample.start;o.loopEnd=sample.end
     }
   }else{
@@ -416,7 +419,9 @@ function tone(p,t,d){
   }else o.connect(g)
   g.connect(audio.destination)
   voicesGain.set(o,g.gain);voices.add(o);o.onended=()=>{voices.delete(o);g.disconnect()}
-  o.start(t);o.stop(t+d)
+  if(sample)o.start(t,attackSkip[root]||0)
+  else o.start(t)
+  o.stop(t+d)
 }
 function highlight(notes){
   if(notes.length===active.length&&notes.every((n,i)=>n===active[i]))return
