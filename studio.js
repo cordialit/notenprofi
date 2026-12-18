@@ -9,7 +9,25 @@ if (!crossOriginIsolated && 'serviceWorker' in navigator && location.protocol===
     }
   }).catch(()=>say('Seitenisolierung fehlt. Für Safari bitte den Gerätetest öffnen.'))
 }
+const compact=document.createElement('input')
+compact.type='checkbox'
+compact.checked=/iPad|iPhone|iPod|Android/i.test(navigator.userAgent) ||
+  (navigator.maxTouchPoints>1 && /Mac/.test(navigator.platform))
+const option=document.createElement('label')
+option.style.cssText='display:block;padding:12px 0;font-weight:600'
+option.append(compact,' Speicher sparen · max. 1.600 Pixel')
+$('preview').before(option)
+compact.onchange=()=>{
+  const text=compact.checked?'Sparmodus aktiv. Bei dichtem Notensatz möglichst eine Zeile auswählen.':'Für die volle Auflösung bitte die Datei erneut öffnen.'
+  $('status').textContent=text;say(text)
+}
+const limit=()=>compact.checked?1600:2600
+function fit(w,h,max){
+  const scale=Math.min(1,max/Math.max(w,h))
+  return [w,h].map(v=>Math.max(1,Math.round(v*scale)))
+}
 function lock(on){
+  compact.disabled=on
   document.querySelectorAll('#library button').forEach(b=>b.disabled=on)
   for(const id of ['open','photo','demo','scan','page','reset','part']) $(id).disabled=on
   $('busy').hidden=!on
@@ -20,7 +38,10 @@ function finish(){
 }
 function fail(err){
   finish()
-  const t='Hinweis · '+(err.message||err)
+  const reason=String(err.message||err)
+  const t=/out of memory|allocation failed|memory access out|cannot enlarge|wasm memory/i.test(reason)
+    ? 'Speicherfehler. Bitte die Seite neu laden, im Sparmodus nur eine Notenzeile markieren und erneut versuchen.'
+    : 'Hinweis · '+reason
   say(t);$('status').textContent=t
 }
 $('open').onclick=()=>$('file').click()
@@ -37,7 +58,7 @@ async function page(){
   lock(true);clear()
   const p=await pdf.getPage(+$('page').value)
   const v=p.getViewport({scale:1})
-  const viewport=p.getViewport({scale:Math.min(200/72,2600/Math.max(v.width,v.height))})
+  const viewport=p.getViewport({scale:Math.min(200/72,limit()/Math.max(v.width,v.height))})
   size(viewport.width,viewport.height)
   await p.render({canvasContext:ctx,viewport}).promise
   p.cleanup();lock(false)
@@ -46,6 +67,9 @@ $('page').onchange=()=>page().catch(fail)
 const cdn='https://cdn.jsdelivr.net/npm/'
 async function read(file){
   clear();lock(true);$('sheet').hidden=true
+  cv.width=cv.height=1
+  $('score').replaceChildren();events=[]
+  if(url){URL.revokeObjectURL(url);url=null}
   await pdf?.destroy();pdf=null
   say('Datei wird geöffnet …')
   $('name').textContent=file.name.slice(0,48)
@@ -62,10 +86,13 @@ async function read(file){
     await page()
   }else{
     const img=await createImageBitmap(file)
-    const s=Math.min(1,2600/Math.max(img.width,img.height))
-    size(img.width*s,img.height*s);ctx.drawImage(img,0,0,cv.width,cv.height);img.close()
+    try{
+      size(...fit(img.width,img.height,limit()))
+      ctx.imageSmoothingQuality='high'
+      ctx.drawImage(img,0,0,cv.width,cv.height)
+    }finally{img.close()}
   }
-  $('sheet').hidden=false;lock(false);say('Ganze Seite verwenden oder einen Ausschnitt markieren.')
+  $('sheet').hidden=false;lock(false);say('Vorschau · '+cv.width+' × '+cv.height+' Pixel. Ganze Seite verwenden oder eine Zeile markieren.')
 }
 for(const id of ['camera','file'])$(id).onchange=e=>{
   const f=e.target.files[0];e.target.value='';if(f)read(f).catch(fail)
@@ -96,14 +123,22 @@ async function scan(){
   stop();lock(true);$('music').hidden=true
   const [x,y,w,h]=(crop||[0,0,1,1]).map((f,i)=>Math.round(f*(i%2?cv.height:cv.width)))
   const out=document.createElement('canvas'),g=out.getContext('2d')
-  out.width=w+64;out.height=Math.max(h+64,Math.min(900,w))
-  g.fillStyle='white';g.fillRect(0,0,out.width,out.height);g.drawImage(cv,x,y,w,h,32,(out.height-h)/2,w,h)
-  const blob=await new Promise(resolve=>out.toBlob(resolve))
-  const bytes=await blob.arrayBuffer()
-  const status=t=>{$('status').textContent=t;say(t)}
+  const [dw,dh]=fit(w,h,compact.checked?1536:2600)
+  out.width=dw+64;out.height=Math.max(dh+64,Math.min(compact.checked?640:900,dw))
+  const dimensions=out.width+' × '+out.height+' px'
+  let bytes
+  try{
+    g.fillStyle='white';g.fillRect(0,0,out.width,out.height)
+    g.imageSmoothingQuality='high'
+    g.drawImage(cv,x,y,w,h,32,Math.floor((out.height-dh)/2),dw,dh)
+    const blob=await new Promise(resolve=>out.toBlob(resolve))
+    if(!blob)throw Error('Bild zu groß. Bitte eine einzelne Zeile auswählen.')
+    bytes=await blob.arrayBuffer()
+  }finally{out.width=out.height=1}
+  const status=t=>{$('status').textContent=dimensions+' · '+t;say(t)}
   $('cancel').hidden=false;status('Erkennung startet …')
   const launch=path=>{
-    const w=new Worker('./engine/'+path+'.worker.js',{type:'module'})
+    const w=new Worker('./engine/'+path+'.worker.js',{type:'module',name:compact.checked?'np-compact':'np-standard'})
     w.onerror=e=>fail(Error(e.message||'Erkennungsmodul nicht erreichbar. Bitte Seite neu laden.'))
     return w
   }
