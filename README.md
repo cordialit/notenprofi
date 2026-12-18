@@ -13,7 +13,8 @@ Eine browserbasierte Übungshilfe für Cello im Bassschlüssel. Ziel ist, eine e
 4. Eine Note antippen, um sie anzuhören und die Startposition festzulegen. Während der Wiedergabe springt der Player direkt dorthin. Pause hält die Position, Stopp setzt auf den Anfang des gewählten Bereichs zurück.
 5. Für eine Schleife den ersten und letzten Takt wählen. Beide Takte gehören zum Bereich. Ein Sprung aus dem Bereich schaltet die Schleife aus. Das Tempo lässt sich von 25 bis 150 Prozent anpassen.
 6. Unter Klang stehen Cello · Ensemble (Standard), Cello · Synthese und Übungston zur Auswahl. Das Ensemble lädt nur benötigte Aufnahmen von raw.githubusercontent.com. Bei einem Ladefehler springt die App auf Synthese um.
-7. Die Musikbibliothek bietet zwölf einstimmige Übungen. Notennamen und Griffe sind separat schaltbar. 4+ steht für die Erweiterung nach oben in der ersten Lage.
+7. Metronom und Einzählen sind unabhängig schaltbar. Beim Start mit „Vorspielen“ oder „Weiter“ zählen auf Wunsch ein oder zwei Takte vor, bei Schleifen nur einmal. „Klick“ regelt die Lautstärke für beides. Im 6/8-Takt hörst du zwei große Schläge pro Takt.
+8. Die Musikbibliothek bietet zwölf einstimmige Übungen. Notennamen und Griffe sind separat schaltbar. 4+ steht für die Erweiterung nach oben in der ersten Lage.
 
 ### Aufnahmen und Test
 
