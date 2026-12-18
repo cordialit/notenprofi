@@ -301,7 +301,7 @@ function render(scroll=true){
 }
 $('part').onchange=()=>{try{render()}catch(e){fail(e)}}
 const controls=document.querySelector('.controls')
-document.querySelector('header small').textContent='CELLO  /  0.3.3'
+document.querySelector('header small').textContent='CELLO  /  0.3.4'
 const toolbar=document.createElement('div')
 toolbar.className='row'
 toolbar.style.cssText='width:100%;gap:8px'
@@ -647,6 +647,20 @@ function clickBeat(at,strong){
 function configure(tk,score,reset,doc){
   const marks=tk.renderToTimemap({includeMeasures:true,includeRests:true})
   const map=typeof marks==='string'?JSON.parse(marks):marks
+  // MIDI timestamps can drift across bar lines. Use the same timeline
+  // for note attacks, releases, measure boundaries and metronome clicks.
+  const attacks=new Map(),releases=new Map()
+  for(const mark of map){
+    for(const id of mark.on||[])if(!attacks.has(id))attacks.set(id,mark.tstamp)
+    for(const id of mark.off||[])if(!releases.has(id))releases.set(id,mark.tstamp)
+  }
+  for(const note of events){
+    const id=note.el.id,on=attacks.get(id),off=releases.get(id)
+    if(!Number.isFinite(on))continue
+    note.t=on/1000
+    if(off>on)note.d=(off-on)/1000
+  }
+  events.sort((a,b)=>a.t-b.t)
   end=Math.max(map.at(-1).tstamp/1000,...events.map(n=>n.t+n.d))
   const measures=[...score.querySelectorAll('g.measure')]
   bars=map.filter(m=>m.measureOn).map(m=>m.tstamp/1000)
