@@ -301,7 +301,7 @@ function render(scroll=true){
 }
 $('part').onchange=()=>{try{render()}catch(e){fail(e)}}
 const controls=document.querySelector('.controls')
-document.querySelector('header small').textContent='CELLO  /  0.2'
+document.querySelector('header small').textContent='CELLO  /  0.2.1'
 const toolbar=document.createElement('div')
 toolbar.className='row'
 toolbar.style.cssText='width:100%;gap:8px'
@@ -318,7 +318,7 @@ const audioHint=document.createElement('div')
 audioHint.setAttribute('role','status')
 controls.append(audioHint)
 controls.nextElementSibling.textContent='Tippe eine Note an, um sie zu hören und dort zu starten. Während der Wiedergabe springst du direkt zur Note. Prüfe erkannte Noten am Original.'
-document.querySelector('footer').insertAdjacentHTML('beforeend','<span>Cello · <a href="https://github.com/nbrosowsky/tonejs-instruments">Tonejs-Instruments, N. P. Brosowsky</a> · <a href="https://creativecommons.org/licenses/by/3.0/">CC BY 3.0</a> · Tonhöhe und Länge angepasst</span>')
+document.querySelector('footer').insertAdjacentHTML('beforeend','<span>Cello · <a href="https://github.com/nbrosowsky/tonejs-instruments">Tonejs-Instruments, N. P. Brosowsky</a> · <a href="https://creativecommons.org/licenses/by/3.0/">CC BY 3.0</a> · Tonhöhe, Klang und Länge angepasst</span>')
 const style=document.createElement('style')
 style.textContent=`
 .controls button,.controls select{padding:9px 12px;min-height:44px}
@@ -331,8 +331,36 @@ style.textContent=`
 `
 document.head.append(style)
 let bars=[],end=0,active=[],playing=false,offset=0,base=0,speed=1,generation=0,loading=false
-const bank=new Map(),voices=new Set()
-const roots=[36,40,43,47,50,53,57,60,64,67,71,72]
+const bank=new Map(),voices=new Set(),voicesGain=new WeakMap()
+// Avoid unstable E2 and overtone-heavy C4. Keep transposition small.
+const roots=[36,38,41,43,45,47,48,50,53,55,57,59,61,62,64,67,69,71,72]
+const correction={41:2.5,50:1,59:2,62:-3,72:-2}
+function rateFor(p,root){return 2**((100*(p-root)+(correction[root]||0))/1200)}
+function smoothLoop(buffer,root){
+  // Match a similar waveform near the end of the sustained sound.
+  const sr=buffer.sampleRate,x=buffer.getChannelData(0)
+  const start=Math.floor(x.length*.33),center=Math.floor(x.length*.71)
+  const fade=Math.min(Math.round(sr*.08),Math.floor(x.length*.08))
+  const span=Math.ceil(sr/(440*2**((root-69)/12)))
+  let best=-Infinity,end=center
+  for(let k=center-span;k<=center+span;k++){
+    let xy=0,xx=0,yy=0
+    for(let i=1;i<=fade;i+=8){
+      const a=x[start-i],b=x[k-i]
+      xy+=a*b;xx+=a*a;yy+=b*b
+    }
+    const match=xy/Math.sqrt(xx*yy+1e-20)
+    if(match>best){best=match;end=k}
+  }
+  for(let ch=0;ch<buffer.numberOfChannels;ch++){
+    const data=buffer.getChannelData(ch)
+    for(let i=1;i<=fade;i++){
+      const weight=.5+.5*Math.cos(Math.PI*(i-1)/(fade-1))
+      data[end-i]+=weight*(data[start-i]-data[end-i])
+    }
+  }
+  return {buffer,start:start/sr,end:end/sr}
+}
 function rootFor(p){return roots.reduce((a,b)=>Math.abs(a-p)<=Math.abs(b-p)?a:b)}
 async function sound(){
   audio??=new AudioContext()
@@ -352,7 +380,7 @@ async function prepare(notes,id){
       const res=await fetch('https://nbrosowsky.github.io/tonejs-instruments/samples/cello/'+file+'.mp3',{signal:AbortSignal.timeout(12000)})
       if(!res.ok)throw Error(file+' HTTP '+res.status)
       const buffer=await audio.decodeAudioData(await res.arrayBuffer())
-      if(id===generation)bank.set(key,buffer)
+      if(id===generation)bank.set(key,smoothLoop(buffer,key))
     }
     if(id===generation)audioHint.textContent='Cello · '+required.size+' Klangproben bereit'
   }catch(error){
@@ -366,11 +394,11 @@ function tone(p,t,d){
   const root=rootFor(p),sample=$('instrument').value==='cello'&&bank.get(root)
   const o=sample?audio.createBufferSource():audio.createOscillator(),g=audio.createGain()
   if(sample){
-    o.buffer=sample
-    const ratio=2**((p-root)/12)
+    o.buffer=sample.buffer
+    const ratio=rateFor(p,root)
     o.playbackRate.value=ratio
-    if(d*ratio>sample.duration*.88){
-      o.loop=true;o.loopStart=sample.duration*.28;o.loopEnd=sample.duration*.68
+    if(d*ratio>sample.end){
+      o.loop=true;o.loopStart=sample.start;o.loopEnd=sample.end
     }
   }else{
     o.type='triangle';o.frequency.value=440*2**((p-69)/12)
@@ -380,8 +408,14 @@ function tone(p,t,d){
   g.gain.linearRampToValueAtTime(vol,t+Math.min(.015,d/4))
   g.gain.setValueAtTime(vol,t+d-Math.min(.065,d/3))
   g.gain.linearRampToValueAtTime(0,t+d)
-  o.connect(g).connect(audio.destination)
-  voices.add(o);o.onended=()=>{voices.delete(o);g.disconnect()}
+  if(sample){
+    const shelf=audio.createBiquadFilter()
+    shelf.type='highshelf';shelf.frequency.value=2200
+    shelf.gain.value=-Math.min(7,Math.max(1,(p-43)*.35))
+    o.connect(shelf).connect(g)
+  }else o.connect(g)
+  g.connect(audio.destination)
+  voicesGain.set(o,g.gain);voices.add(o);o.onended=()=>{voices.delete(o);g.disconnect()}
   o.start(t);o.stop(t+d)
 }
 function highlight(notes){
@@ -432,7 +466,13 @@ function elapsed(){
 }
 function halt(){
   generation++;clearTimeout(frame)
-  for(const o of voices){o.stop();o.disconnect()}
+  for(const o of voices){
+    const gain=voicesGain.get(o),now=audio.currentTime
+    if(gain&&gain.cancelAndHoldAtTime){
+      gain.cancelAndHoldAtTime(now);gain.linearRampToValueAtTime(0,now+.012)
+      o.stop(now+.013)
+    }else{o.stop();o.disconnect()}
+  }
   voices.clear();playing=loading=false
   if(audioHint.textContent.includes('geladen'))audioHint.textContent=''
 }
