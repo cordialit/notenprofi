@@ -303,7 +303,7 @@ function render(scroll=true){
 }
 $('part').onchange=()=>{try{render()}catch(e){fail(e)}}
 const controls=document.querySelector('.controls')
-document.querySelector('header small').textContent='CELLO  /  0.4.1'
+document.querySelector('header small').textContent='CELLO  /  0.4.2'
 const toolbar=document.createElement('div')
 toolbar.className='row'
 toolbar.style.cssText='width:100%;gap:8px'
@@ -966,7 +966,7 @@ function installEditor(){
   #editor input:not([type=checkbox]){font:inherit;border:1px solid #becfc7;border-radius:10px;padding:9px;max-width:100%;width:180px}
   #editor #bpm{width:80px}
   #editor button,#editor select{min-height:44px;padding:8px 12px}
-  #editor #saveEd{min-height:48px;padding:12px 22px}
+  #save,#editor #saveEd{min-height:48px;padding:12px 22px;text-decoration:none;color:white;background:#15564b}
   #draft{max-height:42vh;overflow:auto;background:#fffdf6;border-radius:14px}
   #draft svg{display:block;width:100%;touch-action:manipulation;cursor:crosshair}
   #desk .row{gap:7px;margin:9px 0}
