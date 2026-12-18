@@ -301,7 +301,7 @@ function render(scroll=true){
 }
 $('part').onchange=()=>{try{render()}catch(e){fail(e)}}
 const controls=document.querySelector('.controls')
-document.querySelector('header small').textContent='CELLO  /  0.3.1'
+document.querySelector('header small').textContent='CELLO  /  0.3.2'
 const toolbar=document.createElement('div')
 toolbar.className='row'
 toolbar.style.cssText='width:100%;gap:8px'
@@ -541,12 +541,25 @@ function startBall(a,b,begin,interval,total){
       u=Math.max(0,Math.min(1,(t-launch)/(target-launch)))
       lift=Math.min(32,13+20*(target-launch)/speed)*4*u*(1-u)
     }
+    const finalNote=lo>0&&!next&&now>=base
+    if(finalNote&&t>=here.until){
+      ball.hidden=true
+      return
+    }
     const box=score.getBoundingClientRect()
     const pos=n=>{
       const r=n.head.getBoundingClientRect()
       return [r.left+r.width/2-box.left+score.scrollLeft,r.top-box.top+score.scrollTop-11]
     }
     let [x,y]=pos(here)
+    if(finalNote){
+      // Start at the notehead and rise for the entire written duration.
+      const progress=(t-here.t)/(here.until-here.t)
+      y+=4
+      lift=Math.max(0,Math.min(42,y-9))*progress*(1.4-.4*progress)
+    }else if(next===path.at(-1)&&!$('repeat').checked){
+      lift-=4*u
+    }
     if(u>0){
       const [nx,ny]=pos(next)
       if(here.line!==next.line||nx<x-3){
