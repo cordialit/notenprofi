@@ -303,7 +303,7 @@ function render(scroll=true){
 }
 $('part').onchange=()=>{try{render()}catch(e){fail(e)}}
 const controls=document.querySelector('.controls')
-document.querySelector('header small').textContent='CELLO  /  0.4.0'
+document.querySelector('header small').textContent='CELLO  /  0.4.1'
 const toolbar=document.createElement('div')
 toolbar.className='row'
 toolbar.style.cssText='width:100%;gap:8px'
@@ -960,12 +960,13 @@ function installEditor(){
     <div class="row"><output id="editInfo"></output><label><input type="checkbox" checked id="keysEd"> Klaviatur</label>
     <select id="octEd" aria-label="Startoktave"><option value="2">C2 – C4</option><option value="3">C3 – C5</option></select></div>
     <div id="pianoEd"><div id="ivories"></div></div>
-    <div class="row"><button id="listenEd">▶ Zum Üben</button><a id="downloadEd" download>MusicXML speichern</a><button id="loadEd" class="alt">Entwurf öffnen</button><input id="draftFile" type="file" accept=".xml,.musicxml" hidden></div>
+    <div class="row"><button id="listenEd">▶ Zum Üben</button><button id="saveEd" title="Als MusicXML speichern" disabled>Speichern</button><a id="downloadEd" download hidden></a><button id="loadEd" class="alt">Entwurf öffnen</button><input id="draftFile" type="file" accept=".xml,.musicxml" hidden></div>
   </div>`
   style.textContent+=`
   #editor input:not([type=checkbox]){font:inherit;border:1px solid #becfc7;border-radius:10px;padding:9px;max-width:100%;width:180px}
   #editor #bpm{width:80px}
   #editor button,#editor select{min-height:44px;padding:8px 12px}
+  #editor #saveEd{min-height:48px;padding:12px 22px}
   #draft{max-height:42vh;overflow:auto;background:#fffdf6;border-radius:14px}
   #draft svg{display:block;width:100%;touch-action:manipulation;cursor:crosshair}
   #desk .row{gap:7px;margin:9px 0}
@@ -1030,7 +1031,7 @@ function installEditor(){
   }
   function exportFile(){
     if(link)URL.revokeObjectURL(link)
-    $('downloadEd').hidden=!notes.length
+    $('saveEd').disabled=!notes.length
     if(!notes.length)return
     link=URL.createObjectURL(new Blob([serialize()],{type:'application/xml'}))
     $('downloadEd').href=link;$('downloadEd').download=title()+'.musicxml'
@@ -1103,6 +1104,7 @@ function installEditor(){
     $('piece').value=$('author').value='';$('meter').value='4/4';$('tonic').value='0';$('bpm').value=88
     piano();paint()
   }
+  $('saveEd').onclick=()=>$('downloadEd').click()
   $('loadEd').onclick=()=>$('draftFile').click()
   $('draftFile').onchange=async e=>{
     const f=e.target.files[0];if(!f)return
