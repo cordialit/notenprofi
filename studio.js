@@ -28,6 +28,7 @@ function fit(w,h,max){
 }
 function lock(on){
   compact.disabled=on
+  if($('compose'))$('compose').disabled=on
   document.querySelectorAll('#library button').forEach(b=>b.disabled=on)
   for(const id of ['open','photo','demo','scan','page','reset','part']) $(id).disabled=on
   $('busy').hidden=!on
@@ -66,6 +67,7 @@ async function page(){
 $('page').onchange=()=>page().catch(fail)
 const cdn='https://cdn.jsdelivr.net/npm/'
 async function read(file){
+  $('editor').hidden=true
   clear();lock(true);$('sheet').hidden=true
   cv.width=cv.height=1
   $('score').replaceChildren();events=[]
@@ -301,7 +303,7 @@ function render(scroll=true){
 }
 $('part').onchange=()=>{try{render()}catch(e){fail(e)}}
 const controls=document.querySelector('.controls')
-document.querySelector('header small').textContent='CELLO  /  0.3.4'
+document.querySelector('header small').textContent='CELLO  /  0.4.0'
 const toolbar=document.createElement('div')
 toolbar.className='row'
 toolbar.style.cssText='width:100%;gap:8px'
@@ -442,9 +444,9 @@ async function prepare(notes,id){
     audioHint.textContent='Celloklang nicht erreichbar. Synthese ist aktiv. '+error.message
   }
 }
-function tone(p,t,d){
+function tone(p,t,d,previewMode){
   if(d<.003)return
-  const mode=$('instrument').value,ensemble=mode==='section'
+  const mode=previewMode||$('instrument').value,ensemble=mode==='section'
   const root=rootFor(p),sample=ensemble&&bank.get(root)
   const skip=section[root][3]
   const o=sample?audio.createBufferSource():audio.createOscillator(),g=audio.createGain()
@@ -871,6 +873,7 @@ toggle.onclick=()=>{
   if(!library.hidden)library.scrollIntoView({block:'nearest'})
 }
 async function openSong(song,listen=false){
+  $('editor').hidden=true
   clear();$('sheet').hidden=true
   library.hidden=true;toggle.setAttribute('aria-expanded','false')
   try{
@@ -900,3 +903,253 @@ songs.forEach((song,i)=>{
   b.onclick=()=>openSong(song)
 })
 $('demo').onclick=()=>openSong(songs[3],true)
+
+
+// Single-voice bass-clef editor. One quarter equals eight ticks.
+function draftXML(notes,title,composer,meter,bpm,key){
+  const esc=s=>s.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;')
+  const [beats,unit]=meter.split('/').map(Number),size=beats*32/unit
+  const types={32:'whole',16:'half',8:'quarter',4:'eighth',2:'16th',1:'32nd'}
+  let left=0,bar=0,out='<score-partwise version="4.0"><work><work-title>'+esc(title)+'</work-title></work><identification><creator type="composer">'+esc(composer)+'</creator></identification><part-list><score-part id="P1"><part-name>Cello</part-name></score-part></part-list><part id="P1">'
+  for(const [index,n] of notes.entries()){
+    let remain=n.d
+    while(remain){
+      if(!left){
+        if(bar)out+='</measure>'
+        out+='<measure number="'+(++bar)+'">'
+        if(bar===1)out+='<attributes><divisions>8</divisions><key><fifths>'+key+'</fifths></key><time><beats>'+beats+'</beats><beat-type>'+unit+'</beat-type></time><clef><sign>F</sign><line>4</line></clef></attributes><sound tempo="'+bpm+'"/>'
+        left=size
+      }
+      const d=[48,32,24,16,12,8,6,4,3,2,1].find(v=>v<=Math.min(left,remain))
+      const ties=n.rest?[]:[...(remain<n.d?['stop']:[]),...(remain>d?['start']:[])]
+      out+='<note id="draft-'+index+'-'+(n.d-remain)+'">'+(n.rest?'<rest/>':'<pitch><step>'+n.step+'</step><alter>'+n.a+'</alter><octave>'+n.o+'</octave></pitch>')+'<duration>'+d+'</duration>'
+      out+=ties.map(t=>'<tie type="'+t+'"/>').join('')+'<type>'+(types[d]||types[d/1.5])+'</type>'+(types[d]?'':'<dot/>')
+      if(ties.length)out+='<notations>'+ties.map(t=>'<tied type="'+t+'"/>').join('')+'</notations>'
+      out+='</note>'
+      left-=d;remain-=d
+    }
+  }
+  return out+'</measure></part></score-partwise>'
+}
+function installEditor(){
+  const launch=document.createElement('button')
+  launch.textContent='✎ Noten-Editor'
+  launch.id='compose'
+  $('demo').before(launch)
+  const ed=document.createElement('section')
+  ed.id='editor';ed.hidden=true
+  $('msg').after(ed)
+  ed.innerHTML=`
+  <div class="row"><h2>Mein Notenblatt</h2><button id="fresh" class="alt">Neues Stück</button><button id="closeEd" class="alt">Schließen</button></div>
+  <div class="row">
+    <input id="piece" aria-label="Titel" placeholder="Titel" maxlength="100">
+    <input id="author" aria-label="Komponist" placeholder="Komponist/in" maxlength="100">
+    <select id="meter" aria-label="Taktart"><option>4/4</option><option>3/4</option><option>2/4</option><option>6/8</option></select>
+    <select id="tonic" aria-label="Tonart"><option value="0">C-Dur</option><option value="1">G-Dur</option><option value="2">D-Dur</option><option value="-1">F-Dur</option><option value="-2">B-Dur</option></select>
+    <label>♩ = <input id="bpm" type="number" min="30" max="240" value="88"></label>
+  </div>
+  <p>Wähle die Länge und tippe ins freie Feld im Bassschlüssel oder auf eine Taste. Zum Ändern eine Note auswählen und neu eingeben.</p>
+  <div id="draft" tabindex="0" aria-label="Notenblatt"></div>
+  <div id="desk">
+    <div class="row"><select id="lengthEd" aria-label="Notenwert"><option value="32">Ganze</option><option value="16">Halbe</option><option value="8" selected>Viertel</option><option value="4">Achtel</option><option value="2">Sechzehntel</option></select>
+    <label><input id="dotEd" type="checkbox"> Punktiert</label>
+    <select id="alterEd" aria-label="Vorzeichen"><option value="">Tonart</option><option value="1">♯ Kreuz</option><option value="-1">♭ Be</option><option value="0">♮ Auflösen</option></select>
+    <button id="restEd">Pause</button><button id="deleteEd" class="alt">Löschen</button>
+    <button id="undoEd" class="alt" aria-label="Rückgängig">↶</button><button id="redoEd" class="alt" aria-label="Wiederholen">↷</button>
+    <button id="appendEd" class="alt">Ans Ende</button></div>
+    <div class="row"><output id="editInfo"></output><label><input type="checkbox" checked id="keysEd"> Klaviatur</label>
+    <select id="octEd" aria-label="Startoktave"><option value="2">C2 – C4</option><option value="3">C3 – C5</option></select></div>
+    <div id="pianoEd"><div id="ivories"></div></div>
+    <div class="row"><button id="listenEd">▶ Zum Üben</button><a id="downloadEd" download>MusicXML speichern</a><button id="loadEd" class="alt">Entwurf öffnen</button><input id="draftFile" type="file" accept=".xml,.musicxml" hidden></div>
+  </div>`
+  style.textContent+=`
+  #editor input:not([type=checkbox]){font:inherit;border:1px solid #becfc7;border-radius:10px;padding:9px;max-width:100%;width:180px}
+  #editor #bpm{width:80px}
+  #editor button,#editor select{min-height:44px;padding:8px 12px}
+  #draft{max-height:42vh;overflow:auto;background:#fffdf6;border-radius:14px}
+  #draft svg{display:block;width:100%;touch-action:manipulation;cursor:crosshair}
+  #desk .row{gap:7px;margin:9px 0}
+  #editInfo{font-weight:600;color:#15564b;margin-right:auto}
+  #pianoEd{overflow:auto}
+  #ivories{position:relative;display:flex;min-width:510px;height:110px}
+  #ivories button{flex:1;padding:0 0 7px;background:white;color:#16483f;border:1px solid #8a9e97;border-radius:0 0 7px 7px;align-items:end;box-shadow:inset 0 -4px #dce5df}
+  #ivories button.black{position:absolute;height:62%;width:4%;background:#163631;color:white;box-shadow:inset 0 -4px #081c19;z-index:1}
+  #ivories button:active{background:#ffbc74}
+  `
+  let notes=[],selected=-1,undo=[],redo=[],link
+  const steps='CDEFGAB',semi=[0,2,4,5,7,9,11]
+  const pitch=n=>(n.o+1)*12+semi[steps.indexOf(n.step)]+n.a
+  const title=()=>$('piece').value.trim()||'Mein Stück'
+  function snapshot(){return {notes,selected}}
+  function change(list,at=-1){
+    undo.push(snapshot());if(undo.length>80)undo.shift()
+    redo=[];notes=list;selected=at;paint()
+  }
+  function history(from,to){
+    if(!from.length)return
+    to.push(snapshot());({notes,selected}=from.pop());paint()
+  }
+  function hear(n){
+    halt()
+    if(n.rest)return
+    const id=generation
+    sound().then(()=>{
+      if(id===generation)tone(pitch(n),audio.currentTime,.45,'synth')
+    }).catch(fail)
+  }
+  function put(n){
+    n.d=+$('lengthEd').value*($('dotEd').checked?1.5:1)
+    const list=notes.slice()
+    list.splice(selected<0?list.length:selected,selected<0?0:1,n)
+    change(list);hear(n)
+  }
+  function natural(i){
+    const step=steps[i%7],o=Math.floor(i/7),k=+$('tonic').value
+    const a=$('alterEd').value
+    put({step,o,a:a!==''?+a:(k<0?'BE':'FC').slice(0,Math.abs(k)).includes(step)?Math.sign(k):0})
+  }
+  function piano(){
+    const keys=$('ivories'),oct=+$('octEd').value
+    keys.replaceChildren()
+    for(let i=0;i<=24;i++){
+      const b=document.createElement('button'),v=i%12,o=oct+Math.floor(i/12)
+      const black=!semi.includes(v),flat=+$('tonic').value<0
+      const step=steps[semi.indexOf(v+(black?(flat?1:-1):0))]
+      const a=black?(flat?-1:1):0
+      b.setAttribute('aria-label',german(step,a)+o)
+      if(black){
+        b.className='black'
+        b.style.left=((Math.floor(i/12)*7+semi.filter(x=>x<v).length)*100/15-2)+'%'
+      }else b.textContent=german(step,0)+(v===0?o:'')
+      b.onclick=()=>put({step,o,a})
+      keys.append(b)
+    }
+  }
+  function serialize(){
+    return draftXML(notes,title(),$('author').value,$('meter').value,Math.min(240,Math.max(30,Math.round(+$('bpm').value||88))),+$('tonic').value)
+  }
+  function exportFile(){
+    if(link)URL.revokeObjectURL(link)
+    $('downloadEd').hidden=!notes.length
+    if(!notes.length)return
+    link=URL.createObjectURL(new Blob([serialize()],{type:'application/xml'}))
+    $('downloadEd').href=link;$('downloadEd').download=title()+'.musicxml'
+  }
+  function paint(){
+    const area=$('draft'),w=Math.max(260,area.clientWidth),cols=Math.max(3,Math.floor((w-52)/56))
+    const [num,den]=$('meter').value.split('/').map(Number),size=num*32/den
+    const width=(w-52)/cols,rows=Math.ceil((notes.length+1)/cols)
+    let svg='',sum=0
+    for(let row=0;row<rows;row++){
+      const y=row*200+98
+      for(let j=0;j<5;j++)svg+='<path stroke="#81948c" d="M5 '+(y+j*12)+'H'+(w-4)+'"/>'
+      svg+='<text x="6" y="'+(y+32)+'" font-size="40">𝄢</text>'
+      for(let c=0;c<cols;c++){
+        const i=row*cols+c,x=52+c*width,cx=x+width/2,n=notes[i]
+        if(i>notes.length)break
+        if(!n||i===selected)svg+='<rect x="'+x+'" y="'+(y-86)+'" width="'+width+'" height="184" rx="8" fill="'+(n?'#ffcd91':'#cbe8de')+'" opacity=".65"/>'
+        if(!c||sum%size===0)svg+='<text x="'+x+'" y="'+(y-71)+'" font-size="13">'+(1+Math.floor(sum/size))+'</text>'
+        if(!n){svg+='<text x="'+(cx-7)+'" y="'+(y-18)+'" font-size="22">+</text>';break}
+        if(sum%size===0&&c)svg+='<path stroke="#163631" d="M'+x+' '+y+'v48"/>'
+        const base=[32,16,8,4,2].includes(n.d)?n.d:n.d/1.5
+        if(base!==n.d)svg+='<circle cx="'+(cx+12)+'" cy="'+(n.rest?y+24:y+48+(18-7*n.o-steps.indexOf(n.step))*6-3)+'" r="2.4"/>'
+        if(n.rest)svg+='<text x="'+(cx-8)+'" y="'+(y+33)+'" font-size="24">'+({32:'𝄻',16:'𝄼',8:'𝄽',4:'𝄾',2:'𝄿'})[base]+'</text>'
+        else{
+          const h=18-(7*n.o+steps.indexOf(n.step)),ny=y+48+6*h
+          for(let j=2;j<=Math.max(h,-h-8);j+=2)svg+='<path stroke="#163631" d="M'+(cx-12)+' '+(h>0?y+48+6*j:y-6*j)+'h24"/>'
+          svg+='<ellipse cx="'+cx+'" cy="'+ny+'" rx="7" ry="5" stroke="#163631" stroke-width="2" fill="'+(base>=16?'white':'#163631')+'"/>'
+          const dir=h<=-4?1:-1,sx=cx-dir*7
+          if(base<32)svg+='<path stroke="#163631" stroke-width="2" d="M'+sx+' '+ny+'v'+(dir*32)+'"/>'
+          for(let j=0;j<(base===2?2:base===4?1:0);j++)svg+='<path fill="none" stroke="#163631" stroke-width="2" d="M'+sx+' '+(ny+dir*(32-j*7))+'q12 '+(-dir*5)+' 9 '+(-dir*14)+'"/>'
+          if(n.a)svg+='<text font-size="19" x="'+(cx-23)+'" y="'+(ny+6)+'">'+(n.a>0?'♯':'♭')+'</text>'
+        }
+        svg+='<text x="'+cx+'" y="'+(y+80)+'" font-size="12" text-anchor="middle">'+(n.rest?'Pause':german(n.step,n.a)+n.o)+' · '+(32/base)+(base!==n.d?'.':'')+'</text>'
+        sum+=n.d
+      }
+    }
+    area.innerHTML='<svg xmlns="http://www.w3.org/2000/svg" height="'+(rows*200)+'" fill="#163631">'+svg+'</svg>'
+    area.firstChild.onclick=e=>{
+      const r=e.currentTarget.getBoundingClientRect(),x=e.clientX-r.left-52,y=e.clientY-r.top
+      if(x<0||x>=width*cols)return
+      const i=Math.floor(y/200)*cols+Math.floor(x/width)
+      if(i<notes.length){
+        selected=i;const n=notes[i],plain=[32,16,8,4,2].includes(n.d)
+        $('dotEd').checked=!plain;$('lengthEd').value=plain?n.d:n.d/1.5
+        paint();hear(n)
+      }else if(i===notes.length){
+        selected=-1
+        natural(Math.max(14,Math.min(35,18+Math.round((146-y%200)/6))))
+      }
+    }
+    if(selected<0)area.scrollTop=area.scrollHeight
+    $('editInfo').textContent=selected<0?'Takt '+(1+Math.floor(sum/size))+' · '+notes.length+' Einträge':'Ersetzen · Nr. '+(selected+1)
+    $('undoEd').disabled=!undo.length;$('redoEd').disabled=!redo.length
+    $('deleteEd').disabled=!notes.length;$('listenEd').disabled=!notes.some(n=>!n.rest)
+    exportFile()
+  }
+  $('keysEd').onchange=()=>{$('pianoEd').hidden=$('octEd').hidden=!$('keysEd').checked}
+  $('octEd').onchange=piano
+  $('meter').onchange=paint
+  $('tonic').onchange=()=>{piano();paint()}
+  for(const id of ['piece','author','bpm'])$(id).oninput=exportFile
+  $('undoEd').onclick=()=>history(undo,redo)
+  $('redoEd').onclick=()=>history(redo,undo)
+  $('restEd').onclick=()=>put({rest:true})
+  $('appendEd').onclick=()=>{selected=-1;paint()}
+  $('deleteEd').onclick=()=>change(notes.filter((_,i)=>i!==(selected<0?notes.length-1:selected)))
+  $('fresh').onclick=()=>{
+    if(notes.length&&!confirm('Entwurf ersetzen? Speichere ihn vorher als MusicXML.'))return
+    notes=[];selected=-1;undo=[];redo=[]
+    $('piece').value=$('author').value='';$('meter').value='4/4';$('tonic').value='0';$('bpm').value=88
+    piano();paint()
+  }
+  $('loadEd').onclick=()=>$('draftFile').click()
+  $('draftFile').onchange=async e=>{
+    const f=e.target.files[0];if(!f)return
+    e.target.value=''
+    try{
+      const doc=new DOMParser().parseFromString(await f.text(),'application/xml')
+      const val=k=>doc.querySelector(k)?.textContent
+      const meter=val('beats')+'/'+val('beat-type')
+      if(doc.querySelector('parsererror,chord,backup,forward,grace,time-modification')||doc.querySelectorAll('score-partwise > part').length!==1||val('divisions')!=='8'||!['4/4','3/4','2/4','6/8'].includes(meter)||!['0','1','2','-1','-2'].includes(val('fifths')))throw Error()
+      const list=[]
+      for(const node of doc.querySelectorAll('note')){
+        const d=Number(node.querySelector('duration')?.textContent)
+        const n=node.querySelector('rest')?{rest:true,d}:{step:node.querySelector('step').textContent,o:Number(node.querySelector('octave').textContent),a:Number(node.querySelector('alter')?.textContent||0),d}
+        if(!Number.isInteger(d)||d<1||d>48||(!n.rest&&(!/^[A-G]$/.test(n.step)||!Number.isInteger(n.o)||n.o<2||n.o>5||![-1,0,1].includes(n.a))))throw Error()
+        if(n.rest&&/^draft-\d+-[1-9]\d*$/.test(node.id)&&list.at(-1)?.rest)list.at(-1).d+=d
+        else if(node.querySelector('tie[type="stop"]')&&list.length&&pitch(list.at(-1))===pitch(n))list.at(-1).d+=d
+        else list.push(n)
+      }
+      if(!list.length||list.some(n=>![2,3,4,6,8,12,16,24,32,48].includes(n.d)))throw Error()
+      if(notes.length&&!confirm('Aktuellen Entwurf durch die Datei ersetzen?'))return
+      $('piece').value=val('work-title')||'';$('author').value=val('creator')||''
+      $('bpm').value=Number(doc.querySelector('sound')?.getAttribute('tempo'))||88
+      $('meter').value=meter;$('tonic').value=val('fifths')
+      notes=list;selected=-1;undo=[];redo=[];piano();paint()
+    }catch{alert('Bitte hier nur Entwürfe aus diesem Editor öffnen. Für andere MusicXML-Dateien nutze „Datei öffnen“.')}
+  }
+  $('listenEd').onclick=async()=>{
+    stop();ed.hidden=true
+    try{await show(serialize(),title())}catch(e){fail(e);ed.hidden=false}
+  }
+  $('closeEd').onclick=()=>{halt();ed.hidden=true;say('Entwurf bleibt bis zum Neuladen im Editor. Zum Behalten als MusicXML speichern.')}
+  launch.onclick=()=>{
+    stop();$('music').hidden=$('sheet').hidden=library.hidden=true
+    ed.hidden=false;piano();paint();ed.scrollIntoView({block:'start'})
+    say('Entwurf vor dem Neuladen als MusicXML speichern.')
+  }
+  const back=document.createElement('button')
+  back.className='alt';back.textContent='✎ Zum Editor';back.onclick=launch.onclick
+  $('save').after(back)
+  document.addEventListener('keydown',e=>{
+    if(ed.hidden||e.ctrlKey||e.metaKey||e.altKey||e.repeat||e.target.matches('input,select,textarea'))return
+    const k=e.key.toUpperCase()
+    if(k==='BACKSPACE' || k==='DELETE')$('deleteEd').click()
+    else if(/^[CDEFGAH]$/.test(k))natural((+$('octEd').value+(e.shiftKey?1:0))*7+steps.indexOf(k==='H'?'B':k))
+    else return
+    e.preventDefault()
+  })
+  new ResizeObserver(()=>{if(!ed.hidden)paint()}).observe($('draft'))
+}
+installEditor()
