@@ -5,12 +5,21 @@ Eine browserbasierte Übungshilfe für Cello im Bassschlüssel. Ziel ist, eine e
 
 [Cellostudio öffnen](https://cordialit.github.io/notenprofi/) · [Gerätetest](https://cordialit.github.io/notenprofi/geraet.html)
 
-## Version 0.1 · 17.12.2026
+## Version 0.2 · 18.12.2026
 
 1. PDF oder Bild öffnen, alternativ die Kamera verwenden. Unkomprimiertes MusicXML kann die Erkennung überspringen.
 2. Eine Seite wählen und bei Bedarf vom linken oberen zum rechten unteren Rand der Zeile ziehen. Schlüssel und Vorzeichen einschließen. Bei mehreren Stimmen möglichst die ganze Seite scannen.
 3. Noten erkennen, mit dem Original vergleichen, Stimme wählen. Bei Fehlern den Ausschnitt ändern und erneut scannen. MusicXML exportiert alle erkannten Stimmen.
-4. Vorspielen, einzelne Noten antippen und Tempo ändern. Das Beispiel enthält vier selbst gesetzte Takte einer traditionellen Melodie. Der Übungston ist synthetisch.
+4. Eine Note antippen, um sie anzuhören und die Startposition festzulegen. Während der Wiedergabe springt der Player direkt dorthin. Pause hält die Position, Stopp setzt auf den Anfang des gewählten Bereichs zurück.
+5. Für eine Schleife den ersten und letzten Takt wählen. Beide Takte gehören zum Bereich. Ein Sprung aus dem Bereich schaltet die Schleife aus. Das Tempo lässt sich von 25 bis 150 Prozent anpassen.
+6. Unter Klang zwischen Cello und synthetischem Übungston wechseln. Beim ersten Abspielen lädt die App nur benötigte Cello-Klangbereiche von nbrosowsky.github.io. Scheitert der Download, bleibt der Übungston verfügbar.
+7. Die Musikbibliothek bietet zwölf einstimmige Übungen. Notennamen und Griffe sind separat schaltbar. 4+ steht für die Erweiterung nach oben in der ersten Lage.
+
+### Aufnahmen und Test
+
+Die Cellosamples stammen aus [Tonejs-Instruments von Nicholaus P. Brosowsky](https://github.com/nbrosowsky/tonejs-instruments/blob/master/LICENSE.md) unter [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/). Die Wiedergabe passt Tonhöhe und Dauer an und wiederholt bei langen Tönen einen Teil des Samples. Es werden keine Notenblätter an den Sample-Host übertragen.
+
+Zum Testen das Beispiel öffnen, die Takte 5 bis 8 auswählen und nach Takt 8 den Rücksprung auf Takt 5 prüfen. Auf dem Mac in Chrome getestet. Auf dem iPad sind die Audioausgabe und das Scannen von Kamerafotos mit der neuen Speicheroptimierung noch zu prüfen.
 
 ### Technik und Datenschutz
 
